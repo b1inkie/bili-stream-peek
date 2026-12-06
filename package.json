@@ -1,0 +1,55 @@
+{
+  "name": "bili-stream-peek",
+  "version": "0.1.0",
+  "private": true,
+  "description": "不登录、不加载直播间网页的多直播画布",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "node .dev-services/manage.mjs start preview",
+    "dev:stop": "node .dev-services/manage.mjs stop preview",
+    "dev:restart": "node .dev-services/manage.mjs restart preview",
+    "dev:status": "node .dev-services/manage.mjs status",
+    "test:services": "node .dev-services/verify.mjs",
+    "test:ui": "node .dev-services/run-check.mjs",
+    "preview": "node .dev-services/manage.mjs start preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "build": "npm run typecheck && electron-vite build",
+    "pack:dir": "npm run build && electron-builder --win --dir",
+    "test:e2e": "node .dev-services/run-check.mjs"
+  },
+  "dependencies": {
+    "@radix-ui/react-dialog": "^1.3.2",
+    "@radix-ui/react-select": "^2.4.2",
+    "@radix-ui/react-tooltip": "^1.4.2",
+    "lucide-react": "^1.88.0",
+    "mpegts.js": "^1.8.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-rnd": "^10.5.3",
+    "zod": "^4.3.6",
+    "zustand": "^5.0.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "playwright": "^1.65.2",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "local.bili.stream.peek",
+    "productName": "Bili Stream Peek",
+    "directories": { "output": "release" },
+    "files": ["out/**/*", "package.json"],
+    "asar": true,
+    "npmRebuild": false,
+    "win": { "target": "dir", "signAndEditExecutable": false }
+  }
+}

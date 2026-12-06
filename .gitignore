@@ -1,0 +1,10 @@
+node_modules/
+out/
+release/
+_ai_work/
+.vitest/
+*.log
+*.tsbuildinfo
+.env
+.env.*
+!.env.example

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "bili-stream-peek",
+  "name": "Bili Stream Peek · 多直播画布",
+  "root": "F:\\projs\\bili-stream-peek",
+  "services": [
+    {
+      "id": "preview",
+      "name": "桌面开发预览（固定 preview 数据）",
+      "cwd": ".",
+      "program": "C:\\Program Files\\nodejs\\node.exe",
+      "args": [".dev-services/start.mjs", "--service", "preview", "--name", "preview", "--port", "${ports.http}", "--instance", "${instanceId}"],
+      "ports": [{ "name": "http", "preferred": 3009, "onConflict": "allocate" }],
+      "stop": {
+        "program": "C:\\Program Files\\nodejs\\node.exe",
+        "args": [".dev-services/stop.mjs", "--service", "preview", "--name", "preview", "--port", "${ports.http}", "--instance", "${instanceId}"],
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "id": "ai-test",
+      "name": "AI 独立桌面验收（不触碰 preview）",
+      "cwd": ".",
+      "program": "C:\\Program Files\\nodejs\\node.exe",
+      "args": [".dev-services/start.mjs", "--service", "ai-test", "--name", "ai-test", "--port", "${ports.http}", "--instance", "${instanceId}"],
+      "ports": [{ "name": "http", "preferred": 3010, "onConflict": "allocate" }],
+      "stop": {
+        "program": "C:\\Program Files\\nodejs\\node.exe",
+        "args": [".dev-services/stop.mjs", "--service", "ai-test", "--name", "ai-test", "--port", "${ports.http}", "--instance", "${instanceId}"],
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "id": "ui-check",
+      "name": "UI 定向验收（无端口，完成自动退出）",
+      "cwd": ".",
+      "program": "C:\\Program Files\\nodejs\\node.exe",
+      "args": [".dev-services/start.mjs", "--service", "ui-check", "--name", "ui-check", "--instance", "${instanceId}"],
+      "ports": [],
+      "stop": {
+        "program": "C:\\Program Files\\nodejs\\node.exe",
+        "args": [".dev-services/stop.mjs", "--service", "ui-check", "--name", "ui-check", "--instance", "${instanceId}"],
+        "timeoutMs": 5000
+      }
+    }
+  ]
+}
