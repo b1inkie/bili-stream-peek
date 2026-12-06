@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, Link, UserRound } from 'lucide-react'
+import { Copy, Link, Trash2, UserRound } from 'lucide-react'
 import { roomAddressActions, type RoomAddressKind } from '../../shared/room-address'
 import { roomMenuHintPosition, roomMenuPosition } from '../../shared/menu-position'
 
 export interface RoomContextMenuState { roomId: string; x: number; y: number; opener: HTMLButtonElement | null }
+const menuActions = [...roomAddressActions, { kind: 'delete' as const, label: '删除直播间', hint: '从列表中永久删除这个直播间，同时关闭卡片并停止媒体；再次观看需重新添加。' }]
 
-/** 只复制公开地址；不提供打开网页/进房操作。提示在菜单侧面，永不覆盖菜单。 */
-export function RoomContextMenu({ menu, onClose, onNotice }: {
-  menu: RoomContextMenuState; onClose: () => void; onNotice: (message: string) => void
+/** 复制或明确删除房间；提示在菜单侧面，不遮挡当前菜单项。 */
+export function RoomContextMenu({ menu, onClose, onNotice, onDelete }: {
+  menu: RoomContextMenuState; onClose: () => void; onNotice: (message: string) => void; onDelete: (id: string) => void
 }) {
   const element = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState({ x: menu.x, y: menu.y })
@@ -65,6 +66,12 @@ export function RoomContextMenu({ menu, onClose, onNotice }: {
       } catch { onNotice('地址复制失败，请稍后重试') }
     })()
   }
+  const deleteRoom = () => {
+    if (closed.current) return
+    close(false)
+    onDelete(menu.roomId)
+    onNotice('已删除直播间')
+  }
   const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
     const choices = items(), current = choices.findIndex(item => item === document.activeElement)
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
@@ -80,7 +87,7 @@ export function RoomContextMenu({ menu, onClose, onNotice }: {
     <div ref={element} className="room-context-menu" role="menu" aria-label="直播间菜单" tabIndex={-1} style={{ left: position.x, top: position.y }}
       onKeyDown={keydown} onContextMenu={event => { event.preventDefault(); event.stopPropagation() }} onPointerLeave={() => setHint(null)}
       onBlur={event => { if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) close(false) }}>
-      {roomAddressActions.map((action, index) => <button type="button" role="menuitem" tabIndex={-1} key={action.kind} className="room-context-item"
+      {menuActions.map((action, index) => <button type="button" role="menuitem" tabIndex={-1} key={action.kind} className={`room-context-item ${action.kind === 'delete' ? 'is-danger' : ''}`}
         aria-describedby={hint?.index === index ? 'room-menu-hint' : undefined}
         onPointerMove={event => {
           if (event.clientX === lastPointer.current.x && event.clientY === lastPointer.current.y) return
@@ -88,8 +95,8 @@ export function RoomContextMenu({ menu, onClose, onNotice }: {
           event.currentTarget.focus({ preventScroll: true })
           showHint(index, event.currentTarget)
         }} onFocus={event => showHint(index, event.currentTarget)}
-        onClick={() => copy(action.kind)}>{action.kind === 'room' ? <Link size={15} /> : <UserRound size={15} />}<span>{action.label}</span><Copy size={13} className="context-copy-icon" /></button>)}
+        onClick={() => action.kind === 'delete' ? deleteRoom() : copy(action.kind)}>{action.kind === 'room' ? <Link size={15} /> : action.kind === 'space' ? <UserRound size={15} /> : <Trash2 size={15} />}<span>{action.label}</span>{action.kind !== 'delete' && <Copy size={13} className="context-copy-icon" />}</button>) }
     </div>
-    {hint && <div id="room-menu-hint" className="tooltip room-menu-hint" role="tooltip" style={{ left: hint.x, top: hint.y, width: hint.width }}>{roomAddressActions[hint.index].hint}</div>}
+    {hint && <div id="room-menu-hint" className="tooltip room-menu-hint" role="tooltip" style={{ left: hint.x, top: hint.y, width: hint.width }}>{menuActions[hint.index].hint}</div>}
   </>, document.body)
 }

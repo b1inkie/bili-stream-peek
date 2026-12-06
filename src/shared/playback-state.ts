@@ -9,5 +9,5 @@ export function shouldKeepControlsVisible(phase: PlaybackPhase, paused: boolean,
 
 /** 只恢复已有房间；缺少明确播放意图时保持暂停，不能因旧布局自动拉流。 */
 export function restorePauseState(rooms: RoomTile[], saved?: Record<string, boolean>, current?: Record<string, boolean>): Record<string, boolean> {
-  return Object.fromEntries(rooms.map(room => [room.id, current?.[room.id] ?? saved?.[room.id] ?? true]))
+  return Object.fromEntries(rooms.map(room => [room.id, room.cardClosed ? true : current?.[room.id] ?? saved?.[room.id] ?? true]))
 }

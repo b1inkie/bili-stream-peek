@@ -23,43 +23,43 @@ function descendants(element: Element): Element[] {
 }
 class FakeNode {}
 const cleanups: (() => void)[] = []
-const copy = vi.fn(), close = vi.fn(), notice = vi.fn()
+const copy = vi.fn(), close = vi.fn(), notice = vi.fn(), remove = vi.fn()
 let active: any, options: any[], opener: any
 const events = new Map<string, (event?: any) => void>()
 const rect = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height, width, height })
 beforeEach(() => {
   hooks.states = []; hooks.refs = []; hooks.stateIndex = 0; hooks.refIndex = 0; hooks.effects = []; hooks.layouts = []
-  events.clear(); copy.mockReset(); close.mockReset(); notice.mockReset()
+  events.clear(); copy.mockReset(); close.mockReset(); notice.mockReset(); remove.mockReset()
   copy.mockResolvedValue({ ok: true, data: null })
   vi.stubGlobal('Node', FakeNode)
   opener = { isConnected: true, dataset: {}, focus: vi.fn() }
   active = opener
-  options = [0, 1].map(index => ({ getBoundingClientRect: () => rect(155, 155 + index * 36, 192, 36), focus: vi.fn(function(this: unknown) { active = this }) }))
+  options = [0, 1, 2].map(index => ({ getBoundingClientRect: () => rect(155, 155 + index * 36, 192, 36), focus: vi.fn(function(this: unknown) { active = this }) }))
   vi.stubGlobal('window', { innerWidth: 900, innerHeight: 620, peek: { copyRoomAddress: copy }, addEventListener: (name: string, fn: (event?: any) => void) => events.set('window:' + name, fn), removeEventListener: (name: string) => events.delete('window:' + name) })
   vi.stubGlobal('document', { get activeElement() { return active }, body: {}, addEventListener: (name: string, fn: (event?: any) => void) => events.set(name, fn), removeEventListener: (name: string) => events.delete(name) })
 })
 afterEach(() => { cleanups.splice(0).forEach(cleanup => cleanup()); vi.unstubAllGlobals() })
 function render() {
   hooks.stateIndex = 0; hooks.refIndex = 0
-  const elements = descendants(RoomContextMenu({ menu: { roomId: '6', x: 150, y: 150, opener }, onClose: close, onNotice: notice }) as Element)
+  const elements = descendants(RoomContextMenu({ menu: { roomId: '6', x: 150, y: 150, opener }, onClose: close, onNotice: notice, onDelete: remove }) as Element)
   const menu = elements.find(element => element.props.role === 'menu')!
   const choices = elements.filter(element => element.props.role === 'menuitem')
   return { menu: menu.props, choices: choices.map(item => item.props), hint: elements.find(element => element.props.role === 'tooltip')?.props }
 }
 function setup() {
   const view = render()
-  view.menu.ref.current = { querySelectorAll: () => options, getBoundingClientRect: () => rect(150, 150, 202, 84), contains: (value: unknown) => options.includes(value), focus: vi.fn(function(this: unknown) { active = this }) }
+  view.menu.ref.current = { querySelectorAll: () => options, getBoundingClientRect: () => rect(150, 150, 202, 120), contains: (value: unknown) => options.includes(value), focus: vi.fn(function(this: unknown) { active = this }) }
   for (const layout of hooks.layouts) layout()
   for (const effect of hooks.effects) { const cleanup = effect(); if (cleanup) cleanups.push(cleanup) }
   return view
 }
 function key(value: string) { return { key: value, preventDefault: vi.fn(), stopPropagation: vi.fn() } as any }
 
-describe('房间右键复制菜单', () => {
+describe('房间右键复制与删除菜单', () => {
   it('菜单打开仅聚焦容器，不显示说明；真实移到某项或键盘聚焦才显示', () => {
     let view = setup()
-    expect(view.choices).toHaveLength(2)
-    expect(view.choices.map(item => item.role)).toEqual(['menuitem', 'menuitem'])
+    expect(view.choices).toHaveLength(3)
+    expect(view.choices.map(item => item.role)).toEqual(['menuitem', 'menuitem', 'menuitem'])
     expect(options[0].focus).not.toHaveBeenCalled()
     expect(active).toBe(view.menu.ref.current)
     expect(render().hint).toBeUndefined()
@@ -87,10 +87,11 @@ describe('房间右键复制菜单', () => {
     expect(render().hint.children).toBe(roomAddressActions[0].hint)
     view.menu.onKeyDown(key('ArrowDown')); expect(active).toBe(options[1])
     expect(render().hint.children).toBe(roomAddressActions[1].hint)
+    view.menu.onKeyDown(key('ArrowDown')); expect(active).toBe(options[2])
     view.menu.onKeyDown(key('ArrowDown')); expect(active).toBe(options[0])
-    view.menu.onKeyDown(key('ArrowUp')); expect(active).toBe(options[1])
+    view.menu.onKeyDown(key('ArrowUp')); expect(active).toBe(options[2])
     view.menu.onKeyDown(key('Home')); expect(active).toBe(options[0])
-    view.menu.onKeyDown(key('End')); expect(active).toBe(options[1])
+    view.menu.onKeyDown(key('End')); expect(active).toBe(options[2])
     const escape = key('Escape')
     view.menu.onKeyDown(escape)
     await Promise.resolve()
@@ -119,6 +120,22 @@ describe('房间右键复制菜单', () => {
     setup().choices[1].onClick()
     await vi.waitFor(() => expect(notice).toHaveBeenCalledWith('没有有效 UID'))
     expect(copy).toHaveBeenCalledTimes(1)
+  })
+  it('删除直播间为红色独立操作，点击才调用删除，不复制、不再聚焦已被移除的条目', () => {
+    let view = setup()
+    const item = view.choices[2]
+    expect(item.className).toContain('is-danger')
+    expect(item.children[1].props.children).toBe('删除直播间')
+    item.onFocus({ currentTarget: options[2] })
+    view = render()
+    expect(view.hint.children).toContain('永久删除')
+    expect(remove).not.toHaveBeenCalled()
+    item.onClick(); item.onClick()
+    expect(remove).toHaveBeenCalledExactlyOnceWith('6')
+    expect(copy).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(notice).toHaveBeenCalledWith('已删除直播间')
+    expect(opener.focus).not.toHaveBeenCalled()
   })
   it('点击外部、滚动、失焦均关闭，不夺回鼠标正在访问的焦点', () => {
     setup()

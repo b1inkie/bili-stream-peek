@@ -8,6 +8,10 @@ import { startDevControl } from './dev-control'
 import { qualitySchema, roomIdSchema, workspaceSchema, type Result } from '../shared/contracts'
 import { roomInputSchema } from '../shared/room-input'
 import { roomAddressRequestSchema } from '../shared/room-address'
+import { createAccountService } from './accounts/electron'
+import type { AccountService } from './accounts/service'
+import { AccountError } from './accounts/model'
+import { accountIdSchema, loginIdSchema, type AccountResult } from '../shared/accounts'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'peek', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -20,6 +24,7 @@ if (!single) app.quit()
 
 let window: BrowserWindow | null = null
 let store: WorkspaceStore
+let accounts: AccountService
 const live = new LiveService()
 const devURL = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
 const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' bili-media:; media-src blob: bili-media:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
@@ -42,6 +47,11 @@ async function result<T>(operation: () => Promise<T>): Promise<Result<T>> {
   }
 }
 
+// 认证错误单独收口：绝不把网络异常URL、响应体或Cookie带到界面/日志。
+async function accountResult<T>(operation: () => Promise<T>): Promise<AccountResult<T>> {
+  try { return { ok: true, data: await operation() } }
+  catch (error) { return { ok: false, error: error instanceof AccountError ? error.message : error instanceof z.ZodError ? '账号操作参数无效' : '账号操作失败，请稍后重试' } }
+}
 async function createWindow(): Promise<void> {
   const privateSession = session.fromPartition('peek-isolated')
   await privateSession.clearStorageData()
@@ -86,6 +96,18 @@ async function createWindow(): Promise<void> {
 
 if (single) app.whenReady().then(async () => {
   store = new WorkspaceStore(join(app.getPath('userData'), 'workspace.json'))
+  accounts = createAccountService(app.getPath('userData'))
+  const accountHandle = (channel: string, operation: (value: unknown) => Promise<unknown>) => ipcMain.handle(channel, (event, value: unknown) => {
+    verifySender(event)
+    return accountResult(() => operation(value))
+  })
+  accountHandle('accounts:list', () => accounts.list())
+  accountHandle('accounts:login-start', () => accounts.startLogin())
+  accountHandle('accounts:login-poll', id => accounts.pollLogin(loginIdSchema.parse(id)))
+  accountHandle('accounts:login-cancel', id => accounts.cancelLogin(loginIdSchema.parse(id)))
+  accountHandle('accounts:select', id => accounts.select(accountIdSchema.parse(id)))
+  accountHandle('accounts:remove', id => accounts.remove(accountIdSchema.parse(id)))
+  accountHandle('accounts:validate', id => accounts.validate(accountIdSchema.parse(id)))
   ipcMain.handle('workspace:load', event => { verifySender(event); return result(() => store.load()) })
   ipcMain.handle('workspace:save', (event, value: unknown) => { verifySender(event); return result(async () => { await store.save(workspaceSchema.parse(value)); return null }) })
   ipcMain.handle('room:lookup', (event, value: unknown) => {
@@ -123,9 +145,10 @@ app.on('second-instance', () => { window?.restore(); window?.focus() })
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', event => {
   live.dispose()
+  accounts?.dispose()
   if (!quitting && store) {
     event.preventDefault()
     quitting = true
-    void store.flush().catch(error => console.error('布局保存失败：', error)).finally(() => app.quit())
+    void Promise.all([store.flush(), accounts?.flush()]).catch(() => console.error('本地数据保存失败，请检查数据目录权限')).finally(() => app.quit())
   }
 })

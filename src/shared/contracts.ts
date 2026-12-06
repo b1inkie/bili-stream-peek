@@ -4,6 +4,8 @@ import { MIN_TILE_HEIGHT, MIN_TILE_WIDTH } from './tile-geometry'
 import type { LiveState, RoomLiveStatus } from './live-status'
 import { shortcutSettingsSchema } from './shortcuts'
 import type { RoomAddressRequest } from './room-address'
+import { arrangementGapSchema } from './arrangement'
+import type { AccountsAPI } from './accounts'
 
 export const MAX_ROOMS = 24
 export const roomIdSchema = z.string().trim().regex(/^[1-9]\d{0,11}$/, '请输入有效的直播间 ID（纯数字）')
@@ -17,12 +19,13 @@ export interface QualityLevel { qn: number; label: string }
 export const roomTileSchema = z.object({
   id: roomIdSchema,
   title: z.string().max(512).optional(), anchor: z.string().max(256).optional(),
+  cardClosed: z.boolean().optional(),
   x: z.number().finite().min(0).max(30000), y: z.number().finite().min(0).max(30000),
   width: z.number().finite().min(MIN_TILE_WIDTH).max(4000), height: z.number().finite().min(MIN_TILE_HEIGHT).max(3000),
   muted: z.boolean(), volume: z.number().min(0).max(1), quality: qualitySchema
 })
 export const pauseStateSchema = z.record(roomIdSchema, z.boolean()).refine(value => Object.keys(value).length <= MAX_ROOMS)
-export const workspaceSchema = z.object({ version: z.literal(1), rooms: z.array(roomTileSchema).max(MAX_ROOMS), paused: pauseStateSchema.optional(), controlsOnFocus: z.boolean().optional(), shortcuts: shortcutSettingsSchema.optional() })
+export const workspaceSchema = z.object({ version: z.literal(1), rooms: z.array(roomTileSchema).max(MAX_ROOMS), paused: pauseStateSchema.optional(), controlsOnFocus: z.boolean().optional(), shortcuts: shortcutSettingsSchema.optional(), avoidOverlap: z.boolean().optional(), arrangementGap: arrangementGapSchema.optional() })
 export type RoomTile = z.infer<typeof roomTileSchema>
 export type Workspace = z.infer<typeof workspaceSchema>
 export const emptyWorkspace = (): Workspace => ({ version: 1, rooms: [] })
@@ -38,6 +41,7 @@ export interface StreamInfo {
   availableQualities: QualityLevel[]
 }
 export interface PeekAPI {
+  accounts: AccountsAPI
   loadWorkspace(): Promise<Result<Workspace>>
   saveWorkspace(workspace: Workspace): Promise<Result<null>>
   lookupRoom(input: RoomInput): Promise<Result<RoomLookup>>

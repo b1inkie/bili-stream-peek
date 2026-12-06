@@ -159,7 +159,6 @@ export function SidebarRoomList({ selected, onSelect }: { selected: string; onSe
   return <div ref={list} className={`room-list ${dragging ? 'is-sorting' : ''}`}>
     {rooms.length === 0 ? <div className="room-list-empty">还没有添加直播间</div> : rooms.map((room, index) => {
       const status = playback[room.id]
-      const phase = paused[room.id] ? 'paused' : status?.phase || 'loading'
       const indicator = sidebarStatus(liveStatuses[room.id]?.state, status?.phase, !!paused[room.id])
       const stateLabel = sidebarStatusLabel[indicator]
       const edge = target?.id === room.id ? target.edge : undefined
@@ -204,7 +203,7 @@ export function SidebarRoomList({ selected, onSelect }: { selected: string; onSe
               announce(room.id)
             }}><Menu size={15} /></button>
         </Hint>
-        <Hint side="right" className="room-details-tooltip" disabled={!!dragging || !!contextMenu} label={<div className="room-details"><strong>{roomDisplayName(room)}</strong><dl><div><dt>标题</dt><dd>{room.title || '暂未获取'}</dd></div><div><dt>房间号</dt><dd>{room.id}</dd></div><div><dt>状态</dt><dd>{stateLabel}</dd></div><div><dt>画质</dt><dd>{qualityFeedback(status?.quality, !!paused[room.id])}</dd></div></dl>{status?.error && phase === 'error' && <p>{status.error}</p>}</div>}>
+        <Hint side="right" className="room-details-tooltip" disabled={!!dragging || !!contextMenu} label={<div className="room-details"><strong>{roomDisplayName(room)}</strong><dl><div><dt>标题</dt><dd>{room.title || '暂未获取'}</dd></div><div><dt>房间号</dt><dd>{room.id}</dd></div><div><dt>状态</dt><dd className={`room-status-value ${indicator}`}>{stateLabel}</dd></div><div><dt>画质</dt><dd>{qualityFeedback(status?.quality, !!paused[room.id])}</dd></div></dl></div>}>
           <button type="button" className="room-list-focus" aria-current={selected === room.id ? 'true' : undefined} aria-haspopup="menu" aria-expanded={contextMenu?.roomId === room.id}
             onPointerMove={event => { delete event.currentTarget.dataset.suppressHint }} onBlur={event => { delete event.currentTarget.dataset.suppressHint }} onClick={() => onSelect(room.id)}>
             <span className="room-list-name">{roomDisplayName(room)}</span><RoomStatusIcon status={indicator} />
@@ -213,7 +212,7 @@ export function SidebarRoomList({ selected, onSelect }: { selected: string; onSe
       </div>
     })}
     <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
-    {contextMenu && <RoomContextMenu key={`${contextMenu.roomId}-${contextMenu.x}-${contextMenu.y}`} menu={contextMenu} onClose={() => setContextMenu(null)} onNotice={setCopyNotice} />}
+    {contextMenu && <RoomContextMenu key={`${contextMenu.roomId}-${contextMenu.x}-${contextMenu.y}`} menu={contextMenu} onClose={() => setContextMenu(null)} onNotice={setCopyNotice} onDelete={id => useBoard.getState().remove(id)} />}
     {copyNotice && createPortal(<div className="toast" role="status">{copyNotice}</div>, document.body)}
     {preview && createPortal(<div className="room-list-item room-drag-preview" aria-hidden="true" style={{ width: preview.width, height: preview.height }}
       ref={element => { previewElement.current = element; if (element && session.current) positionPreview(session.current) }}>

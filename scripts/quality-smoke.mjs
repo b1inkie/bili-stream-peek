@@ -51,7 +51,7 @@ try {
   // 提示仅保留操作名称，房间号留在侧栏详情，不进入可见提示。
   for (const [button, hint] of [
     [page.getByRole('button', { name: '播放 6', exact: true }), '播放'],
-    [page.getByRole('button', { name: '移除直播间 6', exact: true }), '移除'],
+    [page.getByRole('button', { name: '收起卡片 6', exact: true }), '收起卡片'],
     [page.getByRole('button', { name: '重连 6', exact: true }), '重连'],
     [page.getByRole('button', { name: '放大 6', exact: true }), '放大']
   ]) {

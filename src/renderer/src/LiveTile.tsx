@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Rnd } from 'react-rnd'
 import mpegts from 'mpegts.js'
 import { MediaLoader } from './media-loader'
-import { GripHorizontal, LoaderCircle, Maximize2, Pause, Play, Radio, RefreshCw, X } from 'lucide-react'
+import { GripHorizontal, LoaderCircle, Maximize2, PanelTopClose, Pause, Play, Radio, RefreshCw } from 'lucide-react'
 import type { RoomTile, StreamInfo } from '../../shared/contracts'
 import { IconButton } from './ui'
 import { QualityControl } from './QualityControl'
@@ -15,15 +15,20 @@ import { shouldKeepControlsVisible, type PlaybackPhase } from '../../shared/play
 import type { LiveState } from '../../shared/live-status'
 import { queryRoomStatuses } from './room-status'
 import { mergeStreamMediaInfo, readStreamMediaInfo, type StreamMediaInfo } from '../../shared/media-info'
+import { useTileGeometryGesture } from './useTileGeometryGesture'
+import type { GeometryIntent } from '../../shared/collision-layout'
 
 type Phase = PlaybackPhase
 export function LiveTile({ room, selected, zIndex, onFocus }: { room: RoomTile; selected: boolean; zIndex: number; onFocus: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const update = useBoard(state => state.update)
-  const remove = useBoard(state => state.remove)
+  const closeCard = useBoard(state => state.closeCard)
   const pause = useBoard(state => state.pause)
   const paused = useBoard(state => !!state.paused[room.id])
   const controlsOnFocus = useBoard(state => state.controlsOnFocus)
+  const avoidOverlap = useBoard(state => state.avoidOverlap)
+  const manipulating = useBoard(state => state.geometryGesture?.id === room.id)
+  const gesture = useTileGeometryGesture(room.id, onFocus)
   const setLiveStatus = useBoard(state => state.setLiveStatus)
   const [phase, setPhase] = useState<Phase>('loading')
   const [info, setInfo] = useState<(StreamInfo & { requestedQuality: RoomTile['quality'] }) | null>(null)
@@ -151,21 +156,24 @@ export function LiveTile({ room, selected, zIndex, onFocus }: { room: RoomTile; 
   }, [room.id, phase, actualQuality, error])
 
   return <Rnd
-    className={`live-tile ${selected ? 'is-selected' : ''} ${paused ? 'is-paused' : ''} ${shouldKeepControlsVisible(phase, paused, controlsOnFocus) ? 'controls-always' : ''}`}
+    className={`live-tile ${selected ? 'is-selected' : ''} ${paused ? 'is-paused' : ''} ${manipulating || shouldKeepControlsVisible(phase, paused, controlsOnFocus) ? 'controls-always' : ''}`}
     size={{ width: room.width, height: room.height }} position={{ x: room.x, y: room.y }}
     minWidth={MIN_TILE_WIDTH} minHeight={MIN_TILE_HEIGHT} bounds="parent" dragHandleClassName="tile-drag-handle"
     cancel="button,[role=combobox],input" style={{ zIndex }}
+    disableDragging={!!avoidOverlap} enableResizing={!avoidOverlap}
     onMouseDown={onFocus} onDragStart={onFocus} onResizeStart={onFocus}
     onDragStop={(_event, position) => update(room.id, { x: position.x, y: position.y })}
     onResizeStop={(_event, _direction, element, _delta, position) => update(room.id, { width: Math.min(4000, element.offsetWidth), height: Math.min(3000, element.offsetHeight), x: Math.max(0, position.x), y: Math.max(0, position.y) })}
     data-room-id={room.id}
   >
-    <div className="video-surface" tabIndex={0} role="group" aria-label={`${roomDisplayName(room)}的直播卡片`}>
-      <header className="tile-heading tile-chrome tile-drag-handle">
+    <div className="video-surface" tabIndex={0} role="group" aria-label={`${roomDisplayName(room)}的直播卡片`} onFocus={onFocus}>
+      <header className="tile-heading tile-chrome tile-drag-handle"
+        onPointerDown={event => gesture.onPointerDown(event, 'drag')} onPointerMove={gesture.onPointerMove}
+        onPointerUp={gesture.onPointerUp} onPointerCancel={gesture.onPointerCancel} onLostPointerCapture={gesture.onLostPointerCapture}>
         <span className={`signal-dot ${phase === 'playing' ? 'live' : ''}`} />
         <div className="tile-identity"><strong title={roomDisplayName(room)}>{roomDisplayName(room)}</strong></div>
         <GripHorizontal className="grip-icon" size={16} />
-        <IconButton label={`移除直播间 ${room.id}`} hint="移除" onClick={() => remove(room.id)}><X size={15} /></IconButton>
+        <IconButton label={`收起卡片 ${room.id}`} hint="收起卡片" hintDelayDuration={50} onClick={() => closeCard(room.id)}><PanelTopClose size={15} /></IconButton>
       </header>
       <video ref={video} muted={room.muted} playsInline disablePictureInPicture aria-label={`直播画面 ${room.id}`} />
       {phase !== 'playing' && <div className={`video-placeholder ${phase === 'error' ? 'has-error' : ''}`}>
@@ -174,14 +182,17 @@ export function LiveTile({ room, selected, zIndex, onFocus }: { room: RoomTile; 
         <p>{phase === 'loading' ? '只获取媒体，不加载直播间网页' : phase === 'paused' ? '点击下方播放按钮继续' : error}</p>
       </div>}
     <footer className="tile-controls tile-chrome" aria-label="播放控制">
-      <IconButton label={paused ? `播放 ${room.id}` : `暂停 ${room.id}`} hint={paused ? '播放' : '暂停'} onClick={() => pause(room.id, !paused)}>{paused ? <Play size={15} /> : <Pause size={15} />}</IconButton>
+      <IconButton label={paused ? `播放 ${room.id}` : `暂停 ${room.id}`} hint={paused ? '播放' : '暂停'} hintDelayDuration={50} onClick={() => pause(room.id, !paused)}>{paused ? <Play size={15} /> : <Pause size={15} />}</IconButton>
       <VolumeControl roomId={room.id} muted={room.muted} volume={room.volume} onMute={() => update(room.id, { muted: !room.muted })} onVolume={volume => update(room.id, { volume, muted: volume === 0 })} />
       <span className="control-spacer" />
       <QualityControl roomId={room.id} selectedQn={selectedQn} description={qualityFeedback(actualQuality, paused, pendingQuality?.label)} levels={levels} mediaInfo={mediaInfo?.qn === info?.currentQn ? mediaInfo?.data : undefined} actualLabel={actualQuality} snapshot={paused || phase === 'error'} onChange={qn => update(room.id, { quality: qn })} />
-      <IconButton label={`重连 ${room.id}`} hint="重连" onClick={() => { pause(room.id, false); setAttempt(value => value + 1) }}><RefreshCw size={14} /></IconButton>
-      <IconButton label={`放大 ${room.id}`} hint={room.width < 600 ? '放大' : '还原'} onClick={() => update(room.id, tileSize(room.width < 600 ? EXPANDED_TILE_WIDTH : DEFAULT_TILE_WIDTH))}><Maximize2 size={14} /></IconButton>
+      <IconButton label={`重连 ${room.id}`} hint="重连" hintDelayDuration={50} onClick={() => { pause(room.id, false); setAttempt(value => value + 1) }}><RefreshCw size={14} /></IconButton>
+      <IconButton label={`放大 ${room.id}`} hint={room.width < 600 ? '放大' : '还原'} hintDelayDuration={50} onClick={() => update(room.id, tileSize(room.width < 600 ? EXPANDED_TILE_WIDTH : DEFAULT_TILE_WIDTH))}><Maximize2 size={14} /></IconButton>
     </footer>
     </div>
+    {avoidOverlap && <div className="tile-resize-handles" aria-hidden="true">{(['top', 'right', 'bottom', 'left', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as GeometryIntent[]).map(direction => <span key={direction} className={`tile-resize-handle ${direction}`}
+      onPointerDown={event => gesture.onPointerDown(event, direction)} onPointerMove={gesture.onPointerMove}
+      onPointerUp={gesture.onPointerUp} onPointerCancel={gesture.onPointerCancel} onLostPointerCapture={gesture.onLostPointerCapture} />)}</div>}
     <div className="resize-corner" />
   </Rnd>
 }

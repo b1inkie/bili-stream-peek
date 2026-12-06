@@ -24,6 +24,7 @@
     "@radix-ui/react-tooltip": "^1.4.2",
     "lucide-react": "^1.88.0",
     "mpegts.js": "^1.8.2",
+    "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-rnd": "^10.5.3",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.1",
@@ -46,10 +48,18 @@
   "build": {
     "appId": "local.bili.stream.peek",
     "productName": "Bili Stream Peek",
-    "directories": { "output": "release" },
-    "files": ["out/**/*", "package.json"],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
     "asar": true,
     "npmRebuild": false,
-    "win": { "target": "dir", "signAndEditExecutable": false }
+    "win": {
+      "target": "dir",
+      "signAndEditExecutable": false
+    }
   }
 }

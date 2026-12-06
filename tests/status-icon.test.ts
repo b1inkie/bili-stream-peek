@@ -32,7 +32,7 @@ describe('已选定的 Peek 状态图标', () => {
   it('Peek统一使用淡紫主题令牌，状态机不新增房内状态也不把暂停当作预览', () => {
     const css = readFileSync(resolve('src/renderer/src/styles.css'), 'utf8')
     expect(css).toMatch(/--status-peek:\s*#b4a1f2;/i)
-    expect(css).toMatch(/\.sidebar-live-status\.playing\s*\{\s*color:\s*var\(--status-peek\);\s*\}/)
+    expect(css).toMatch(/\.sidebar-live-status\.playing,\s*\.room-details \.room-status-value\.playing\s*\{\s*color:\s*var\(--status-peek\);\s*\}/)
     expect(Object.keys(sidebarStatusLabel).sort()).toEqual(['live', 'offline', 'playing', 'unknown'])
     expect(sidebarStatus('live', 'playing', false)).toBe('playing')
     expect(sidebarStatus('live', 'playing', true)).toBe('live')

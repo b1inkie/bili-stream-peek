@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Grid2X2, Headphones, Info, Keyboard, Minus, MonitorPlay, Pause, Play, Plus, Radio, RefreshCw, Scan, Settings, ShieldCheck, VolumeX, X } from 'lucide-react'
+import { Headphones, Info, Keyboard, Minus, MonitorPlay, Pause, Play, Plus, Radio, RefreshCw, Scan, Settings, ShieldCheck, UserRound, VolumeX, X } from 'lucide-react'
 import { version } from '../../../package.json'
 import { MAX_ROOMS, pauseStateSchema, type QualityPreference } from '../../shared/contracts'
 import { parseRoomInput, type RoomInput } from '../../shared/room-input'
@@ -11,8 +11,14 @@ import { restorePauseState } from '../../shared/playback-state'
 import { qualityPreferenceOptions } from '../../shared/quality'
 import { queryRoomStatuses, refreshOfflineRooms } from './room-status'
 import { reconcileCanvasOrder } from '../../shared/room-order'
-import { isShortcutEditingTarget, resolveShortcutSettings, shortcutAction } from '../../shared/shortcuts'
+import { isShortcutControlTarget, isShortcutEditingTarget, resolveShortcutSettings, shortcutAction } from '../../shared/shortcuts'
 import { ShortcutSettings } from './ShortcutSettings'
+import { bringCardToFront, cardLayers } from '../../shared/card-layers'
+import { applyLayoutGeometry, layoutBounds, normalizeLayout } from '../../shared/collision-layout'
+import { ArrangeControl } from './ArrangeControl'
+import { titlebarFocusEvents } from './panel-focus'
+import { AccountsPanel } from './AccountsPanel'
+import { normalizeVisibleLayout, visibleCards } from '../../shared/card-visibility'
 
 export function App() {
   const rooms = useBoard(state => state.rooms)
@@ -23,11 +29,17 @@ export function App() {
   const refreshInProgress = useRef(false)
   const controlsOnFocus = useBoard(state => state.controlsOnFocus)
   const shortcuts = useBoard(state => state.shortcuts)
+  const avoidOverlap = useBoard(state => state.avoidOverlap)
+  const arrangementGap = useBoard(state => state.arrangementGap ?? 8)
+  const geometryPreview = useBoard(state => state.geometryPreview)
+  const geometryGesture = useBoard(state => state.geometryGesture)
+  const viewport = useBoard(state => state.viewport)
   const board = useRef<HTMLDivElement>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const [accountsOpen, setAccountsOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [input, setInput] = useState('')
   const [inputError, setInputError] = useState('')
@@ -40,12 +52,14 @@ export function App() {
   const [selected, setSelected] = useState('')
   const [order, setOrder] = useState<string[]>([])
   const canvasOrder = useRef<string[]>([])
+  const pendingCardFocus = useRef<string | null>(null)
+  const openRooms = visibleCards(rooms)
   const [toast, setToast] = useState('')
   const [storageError, setStorageError] = useState('')
   const [canSave, setCanSave] = useState(false)
   const [viewportWidth, setViewportWidth] = useState(1200)
-  const allPaused = rooms.length > 0 && rooms.every(room => paused[room.id])
-  const activeCount = rooms.filter(room => !paused[room.id]).length
+  const allPaused = openRooms.length > 0 && openRooms.every(room => paused[room.id])
+  const activeCount = openRooms.filter(room => !paused[room.id]).length
   const offlineCount = rooms.filter(room => liveStatuses[room.id]?.state === 'offline').length
   const refreshRooms = async () => {
     if (refreshInProgress.current) return
@@ -78,7 +92,10 @@ export function App() {
         let current: Record<string, boolean> | undefined
         try { current = pauseStateSchema.parse(JSON.parse(sessionStorage.getItem('peek:pause-intent') || 'null')) } catch { /* 首次启动只使用持久布局。 */ }
         const restoredPaused = restorePauseState(result.data.rooms, result.data.paused, current)
-        useBoard.setState({ rooms: result.data.rooms, paused: restoredPaused, controlsOnFocus: result.data.controlsOnFocus ?? true, shortcuts: resolveShortcutSettings(result.data.shortcuts), loaded: true }); setCanSave(true)
+        const avoidOverlap = result.data.avoidOverlap ?? false
+        const arrangementGap = result.data.arrangementGap ?? 8
+        const restoredRooms = avoidOverlap ? normalizeVisibleLayout(result.data.rooms, useBoard.getState().viewport, arrangementGap).rooms : result.data.rooms
+        useBoard.setState({ rooms: restoredRooms, paused: restoredPaused, controlsOnFocus: result.data.controlsOnFocus ?? true, shortcuts: resolveShortcutSettings(result.data.shortcuts), avoidOverlap, arrangementGap, loaded: true }); setCanSave(true)
       }
       else { setStorageError(result.error); useBoard.setState({ loaded: true }) }
     })
@@ -86,8 +103,8 @@ export function App() {
   }, [])
   useEffect(() => {
     if (!canSave || !useBoard.getState().loaded) return
-    void window.peek.saveWorkspace({ version: 1, rooms, paused, controlsOnFocus, shortcuts }).then(result => { if (!result.ok) setStorageError(result.error); else setStorageError('') })
-  }, [rooms, paused, controlsOnFocus, shortcuts, canSave])
+    void window.peek.saveWorkspace({ version: 1, rooms, paused, controlsOnFocus, shortcuts, avoidOverlap, arrangementGap }).then(result => { if (!result.ok) setStorageError(result.error); else setStorageError('') })
+  }, [rooms, paused, controlsOnFocus, shortcuts, avoidOverlap, arrangementGap, canSave])
   useEffect(() => {
     const state = useBoard.getState()
     if (!state.loaded || typeof window.peek.checkRoomStatus !== 'function') return
@@ -102,22 +119,50 @@ export function App() {
   }, [toast])
   useEffect(() => {
     const element = board.current!
-    const observer = new ResizeObserver(([entry]) => setViewportWidth(entry.contentRect.width))
+    const measure = () => {
+      setViewportWidth(element.clientWidth)
+      useBoard.getState().setViewport({ width: element.clientWidth, height: element.clientHeight })
+    }
+    const observer = new ResizeObserver(measure)
+    measure()
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      const action = shortcutAction(event, shortcuts, { editable: isShortcutEditingTarget(event.target), modalOpen: addOpen || settingsOpen || aboutOpen || shortcutsOpen || !!document.querySelector('[role="dialog"],[role="menu"]') })
+      const action = shortcutAction(event, shortcuts, { editable: isShortcutEditingTarget(event.target), interactive: isShortcutControlTarget(event.target), modalOpen: addOpen || settingsOpen || aboutOpen || shortcutsOpen || accountsOpen || !!document.querySelector('[role="dialog"],[role="menu"]') })
       if (!action) return
       event.preventDefault()
       if (action === 'toggleSidebar') setSidebarOpen(open => !open)
       if (action === 'addRoom') { setInputError(''); setAddOpen(true) }
+      if (action === 'togglePlayback') useBoard.getState().togglePlayback(selected)
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [shortcuts, addOpen, settingsOpen, aboutOpen, shortcutsOpen])
-  const focusTile = (id: string) => { setSelected(id); setOrder(previous => [...previous.filter(value => value !== id), id]) }
+  }, [shortcuts, selected, addOpen, settingsOpen, aboutOpen, shortcutsOpen, accountsOpen])
+  const focusTile = (id: string) => { setSelected(id); setOrder(previous => bringCardToFront(previous, id)) }
+  const selectSidebarRoom = (id: string) => {
+    const room = useBoard.getState().rooms.find(room => room.id === id)
+    if (!room) return
+    if (room.cardClosed) {
+      useBoard.getState().openCard(id)
+      pendingCardFocus.current = id
+    }
+    focusTile(id)
+    const tile = document.querySelector<HTMLElement>(`[data-room-id="${id}"]`)
+    // Space 后续交给卡片快捷键，不再激活侧栏按钮或留下按钮焦点框。
+    tile?.querySelector<HTMLElement>('.video-surface')?.focus({ preventScroll: true })
+    tile?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+  }
+  useEffect(() => {
+    const id = pendingCardFocus.current
+    if (!id) return
+    const tile = document.querySelector<HTMLElement>(`[data-room-id="${id}"]`)
+    if (!tile) return
+    pendingCardFocus.current = null
+    tile.querySelector<HTMLElement>('.video-surface')?.focus({ preventScroll: true })
+    tile.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+  }, [rooms])
   const add = async () => {
     if (adding) return
     let request: RoomInput
@@ -145,21 +190,24 @@ export function App() {
     } catch (error) { if (generation === addRequest.current) setInputError((error as Error).message) }
     finally { if (generation === addRequest.current) setAdding(false) }
   }
-  const worldWidth = Math.max(viewportWidth, ...rooms.map(room => room.x + room.width + 48))
-  const worldHeight = Math.max(620, ...rooms.map(room => room.y + room.height + 120))
-  canvasOrder.current = reconcileCanvasOrder(canvasOrder.current, rooms)
-  const roomById = new Map(rooms.map(room => [room.id, room]))
+  const collisionBounds = avoidOverlap ? geometryGesture?.bounds ?? layoutBounds(openRooms, viewport || { width: viewportWidth, height: 620 }) : null
+  const worldWidth = collisionBounds?.width ?? Math.max(viewportWidth, ...openRooms.map(room => room.x + room.width + 48))
+  const worldHeight = collisionBounds?.height ?? Math.max(620, ...openRooms.map(room => room.y + room.height + 120))
+  const displayedRooms = visibleCards(geometryPreview ? applyLayoutGeometry(rooms, geometryPreview) : rooms)
+  canvasOrder.current = reconcileCanvasOrder(canvasOrder.current, displayedRooms)
+  const roomById = new Map(displayedRooms.map(room => [room.id, room]))
   const canvasRooms = canvasOrder.current.map(id => roomById.get(id)!)
+  const layers = cardLayers(canvasOrder.current, order)
 
   return <HintProvider delayDuration={500} skipDelayDuration={100}>
     <div className="app-shell">
-      <header className="titlebar">
+      <header className="titlebar" {...titlebarFocusEvents}>
         <div className="brand-mark"><MonitorPlay size={18} /></div><strong className="app-name">BILI STREAM PEEK</strong>
         <span className="titlebar-spacer" />
         <div className="titlebar-actions" role="toolbar" aria-label="画布操作">
           <IconButton label="全部静音" hintSide="bottom" disabled={!rooms.length} onClick={() => { rooms.forEach(room => useBoard.getState().update(room.id, { muted: true })); setToast('所有窗口已静音') }}><VolumeX size={16} /></IconButton>
-          <IconButton label={allPaused ? '全部播放' : '全部暂停'} hintSide="bottom" disabled={!rooms.length} onClick={() => useBoard.getState().pauseAll(!allPaused)}>{allPaused ? <Play size={15} /> : <Pause size={15} />}</IconButton>
-          <IconButton label="自动排列" hintSide="bottom" disabled={!rooms.length} onClick={() => { useBoard.getState().arrange(viewportWidth); setToast('已自动排列窗口') }}><Grid2X2 size={15} /></IconButton>
+          <IconButton label={allPaused ? '全部播放' : '全部暂停'} hintSide="bottom" disabled={!openRooms.length} onClick={() => useBoard.getState().pauseAll(!allPaused)}>{allPaused ? <Play size={15} /> : <Pause size={15} />}</IconButton>
+          <ArrangeControl gap={arrangementGap} disabled={!openRooms.length} onArrange={gap => { useBoard.getState().arrange(viewportWidth, gap); setToast('已自动排列窗口') }} />
           <IconButton label="添加直播间" hintSide="bottom" className="titlebar-add" data-add-trigger onClick={() => { setInputError(''); setAddOpen(true) }}><Plus size={18} /></IconButton>
         </div>
         <div className="window-buttons">
@@ -172,21 +220,23 @@ export function App() {
         <nav className="activity-bar" aria-label="活动栏">
           <Hint label="直播间列表" side="right"><button className={`activity-button ${sidebarOpen ? 'is-active' : ''}`} aria-label="直播间列表" aria-expanded={sidebarOpen} aria-controls="room-sidebar" onClick={() => setSidebarOpen(open => !open)}><Radio size={21} />{rooms.length > 0 && <span className="activity-count" aria-hidden="true">{rooms.length}</span>}</button></Hint>
           <div className="activity-spacer" />
-          <ActivityPanelButton label="快捷键" open={shortcutsOpen} data-shortcuts-trigger onClick={() => { setSettingsOpen(false); setAboutOpen(false); setShortcutsOpen(true) }}><Keyboard size={21} /></ActivityPanelButton>
-          <ActivityPanelButton label="设置" open={settingsOpen} data-settings-trigger onClick={() => { setShortcutsOpen(false); setAboutOpen(false); setSettingsOpen(true) }}><Settings size={21} /></ActivityPanelButton>
-          <ActivityPanelButton label="关于" open={aboutOpen} data-about-trigger onClick={() => { setShortcutsOpen(false); setSettingsOpen(false); setAboutOpen(true) }}><Info size={21} /></ActivityPanelButton>
+          <ActivityPanelButton label="账号" open={accountsOpen} data-accounts-trigger onClick={() => { setSettingsOpen(false); setAboutOpen(false); setShortcutsOpen(false); setAccountsOpen(true) }}><UserRound size={21} /></ActivityPanelButton>
+          <ActivityPanelButton label="快捷键" open={shortcutsOpen} data-shortcuts-trigger onClick={() => { setAccountsOpen(false); setSettingsOpen(false); setAboutOpen(false); setShortcutsOpen(true) }}><Keyboard size={21} /></ActivityPanelButton>
+          <ActivityPanelButton label="设置" open={settingsOpen} data-settings-trigger onClick={() => { setAccountsOpen(false); setShortcutsOpen(false); setAboutOpen(false); setSettingsOpen(true) }}><Settings size={21} /></ActivityPanelButton>
+          <ActivityPanelButton label="关于" open={aboutOpen} data-about-trigger onClick={() => { setAccountsOpen(false); setShortcutsOpen(false); setSettingsOpen(false); setAboutOpen(true) }}><Info size={21} /></ActivityPanelButton>
         </nav>
         <aside id="room-sidebar" className="sidebar" aria-label="直播间" hidden={!sidebarOpen}>
           <div className="sidebar-section-title"><h2>直播间</h2><span>{rooms.length} / {MAX_ROOMS}</span></div>
-          <div className="sidebar-actions" role="toolbar" aria-label="直播间操作"><IconButton label="刷新直播间" hint="刷新直播间" disabled={!offlineCount || refreshingRooms || Object.values(checkingStatus).some(Boolean)} aria-busy={refreshingRooms} onClick={() => { void refreshRooms() }}><RefreshCw size={15} className={refreshingRooms ? 'spin' : ''} /></IconButton></div>
-          <SidebarRoomList selected={selected} onSelect={id => { focusTile(id); document.querySelector(`[data-room-id="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }) }} />
+          <div className="sidebar-actions" role="toolbar" aria-label="直播间操作"><IconButton label="刷新直播间" hint={<><strong className="tooltip-title">刷新直播间</strong><span className="tooltip-description">检查未开播的直播间是否已开播，并更新列表状态。不会自动播放直播。</span></>} hintSide="right" hintDelayDuration={50} hintClassName="sidebar-action-hint" disabled={!offlineCount || refreshingRooms || Object.values(checkingStatus).some(Boolean)} aria-busy={refreshingRooms} onClick={() => { void refreshRooms() }}><RefreshCw size={15} className={refreshingRooms ? 'spin' : ''} /></IconButton></div>
+          <SidebarRoomList selected={selected} onSelect={selectSidebarRoom} />
         </aside>
         <main className="workspace-main" aria-label="直播画布">
           {storageError && <div className="persistent-error" role="alert">{storageError}</div>}
           <div className="canvas-viewport" ref={board} data-testid="canvas-viewport">
             <div className="canvas-world" style={{ width: worldWidth, height: worldHeight }}>
               {rooms.length === 0 && <div className="empty-state"><div className="empty-grid"><div /><div /><div /><div /></div><div className="empty-symbol"><MonitorPlay size={32} strokeWidth={1.5} /></div><span className="empty-kicker">一张画布，多个直播</span><h2>把想看的直播放在一起</h2><p>添加直播间 ID，即可开始预览。<br />自由拖动和缩放，让每一路画面各就其位。</p><Button variant="primary" onClick={() => setAddOpen(true)}><Plus size={17} />添加第一个直播间</Button><span className="keyboard-hint"><kbd>Ctrl</kbd> + <kbd>K</kbd> 快速添加</span></div>}
-              {canvasRooms.map((room, index) => <LiveTile key={room.id} room={room} selected={selected === room.id} zIndex={10 + Math.max(index, order.indexOf(room.id) + rooms.length)} onFocus={() => focusTile(room.id)} />)}
+              {rooms.length > 0 && openRooms.length === 0 && <div className="empty-state"><div className="empty-symbol"><MonitorPlay size={32} strokeWidth={1.5} /></div><h2>卡片已全部收起</h2><p>点击左侧直播间条目重新打开卡片。<br />重新打开后保持暂停，按播放或 Space 继续。</p></div>}
+              {canvasRooms.map(room => <LiveTile key={room.id} room={room} selected={selected === room.id} zIndex={layers.get(room.id)!} onFocus={() => focusTile(room.id)} />)}
             </div>
           </div>
           <footer className="statusbar"><span><span className="status-dot" />{rooms.length ? `${activeCount} 路已请求播放` : '画布已就绪'}</span><span><Headphones size={12} />新增窗口默认静音</span><span className="status-spacer" /><span>拖动标题栏移动 · 拖动边缘缩放</span></footer>
@@ -202,12 +252,16 @@ export function App() {
           <div className="modal-actions"><Button type="button" onClick={() => changeAddOpen(false)}>取消</Button><Button variant="primary" type="submit" disabled={adding}><Plus size={16} />{adding ? '正在查询…' : '添加并播放'}</Button></div>
         </form>
       </Modal>
+      <Modal open={accountsOpen} onOpenChange={setAccountsOpen} title="账号" className="accounts-modal" restoreFocusSelector="[data-accounts-trigger]">
+        {accountsOpen && <AccountsPanel />}
+      </Modal>
       <Modal open={shortcutsOpen} onOpenChange={setShortcutsOpen} title="快捷键" restoreFocusSelector="[data-shortcuts-trigger]" onEscapeKeyDown={event => { if (event.target instanceof Element && event.target.closest('[data-shortcut-recorder][aria-pressed="true"]')) event.preventDefault() }}>
         <ShortcutSettings />
       </Modal>
       <Modal open={settingsOpen} onOpenChange={setSettingsOpen} title="设置" restoreFocusSelector="[data-settings-trigger]">
         <Hint delayDuration={50} className="settings-hint" label="用于新添加窗口的首次选流，之后只显示当前直播实际可用的档位。" side="top"><div className="form-row settings-preference"><strong>新窗口选流策略</strong><ThemedSelect label="默认画质" contentClassName="settings-select" value={defaultQuality} onChange={value => setDefaultQuality(value as QualityPreference)} options={qualityPreferenceOptions} /></div></Hint>
         <Hint delayDuration={50} className="settings-hint" label="开启后，仅正常播放的卡片在鼠标移入或键盘聚焦时显示控件；暂停、连接中、缓冲及播放失败时始终显示。关闭后所有卡片常显，控件均覆盖在画面内。" side="top"><div className="form-row settings-toggle"><strong>卡片控件在聚焦时显示</strong><ToggleSwitch label="卡片控件在聚焦时显示" checked={controlsOnFocus} onCheckedChange={value => useBoard.getState().setControlsOnFocus(value)} /></div></Hint>
+        <Hint delayDuration={50} className="settings-hint" side="top" label={<><strong className="tooltip-warning">实验性功能，可能效果不佳。</strong><span>开启时先整理已有重叠或越界。拖动、缩放会沿操作方向推开其他卡片；到边缘时按比例缩小，达到最小尺寸则限制操作。松手保存，Esc取消，不改变播放状态。</span></>}><div className="form-row settings-toggle"><strong>卡片避免重叠</strong><ToggleSwitch label="卡片避免重叠" checked={!!avoidOverlap} onCheckedChange={value => { useBoard.getState().setAvoidOverlap(value); if (value) setToast('已启用避免重叠，必要时已整理布局') }} /></div></Hint>
       </Modal>
       <Modal open={aboutOpen} onOpenChange={setAboutOpen} title="关于" restoreFocusSelector="[data-about-trigger]">
         <div className="about-identity"><div className="about-symbol"><MonitorPlay size={29} strokeWidth={1.5} /></div><strong>BILI STREAM PEEK</strong><p>多直播画布</p></div>

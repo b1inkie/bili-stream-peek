@@ -23,8 +23,8 @@ export function Hint({ label, children, side = 'top', className = '', disabled =
   return <Tooltip.Root open={!disabled && open} onOpenChange={changeOpen} delayDuration={delayDuration} disableHoverableContent><Tooltip.Trigger ref={trigger} asChild>{children}</Tooltip.Trigger><Tooltip.Portal><Tooltip.Content className={`tooltip ${className}`} side={side} sideOffset={10} collisionPadding={16}>{label}<Tooltip.Arrow className="tooltip-arrow" /></Tooltip.Content></Tooltip.Portal></Tooltip.Root>
 }
 export const HintProvider = Tooltip.Provider
-export function IconButton({ label, hint = label, children, className = '', hintSide = 'top', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; hint?: string; hintSide?: 'top' | 'right' | 'bottom' | 'left' }) {
-  return <Hint label={hint} side={hintSide}><button aria-label={label} className={`icon-button ${className}`} {...props}>{children}</button></Hint>
+export function IconButton({ label, hint = label, children, className = '', hintSide = 'top', hintDelayDuration, hintClassName, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; hint?: ReactNode; hintSide?: 'top' | 'right' | 'bottom' | 'left'; hintDelayDuration?: number; hintClassName?: string }) {
+  return <Hint label={hint} side={hintSide} delayDuration={hintDelayDuration} className={hintClassName}><button aria-label={label} className={`icon-button ${className}`} {...props}>{children}</button></Hint>
 }
 
 export function ActivityPanelButton({ label, open, children, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; open: boolean }) {
@@ -42,12 +42,12 @@ export function ThemedSelect({ value, onChange, label, options, displayValue, ti
     </Select.Content></Select.Portal>
   </Select.Root>
 }
-export function Modal({ open, onOpenChange, title, description, children, panel = false, restoreFocusSelector, onEscapeKeyDown }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children: ReactNode; panel?: boolean; restoreFocusSelector?: string; onEscapeKeyDown?: (event: KeyboardEvent) => void }) {
+export function Modal({ open, onOpenChange, title, description, children, panel = false, restoreFocusSelector, onEscapeKeyDown, className = '' }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: string; children: ReactNode; panel?: boolean; restoreFocusSelector?: string; onEscapeKeyDown?: (event: KeyboardEvent) => void; className?: string }) {
   const opener = useRef<HTMLElement | null>(null)
   const openerInput = useRef<PanelInput>('keyboard')
   return <Dialog.Root open={open} onOpenChange={onOpenChange}><Dialog.Portal>
     <Dialog.Overlay className="modal-overlay" />
-    <Dialog.Content className={panel ? 'modal-content secondary-panel' : 'modal-content'} {...(!description ? { 'aria-describedby': undefined } : {})} onEscapeKeyDown={onEscapeKeyDown} onOpenAutoFocus={() => {
+    <Dialog.Content className={`${panel ? 'modal-content secondary-panel' : 'modal-content'} ${className}`.trim()} {...(!description ? { 'aria-describedby': undefined } : {})} onEscapeKeyDown={onEscapeKeyDown} onOpenAutoFocus={() => {
       opener.current = document.activeElement as HTMLElement | null
       openerInput.current = opener.current?.dataset.panelInput === 'pointer' ? 'pointer' : 'keyboard'
     }} onCloseAutoFocus={event => {
