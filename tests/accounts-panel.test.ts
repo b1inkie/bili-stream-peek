@@ -10,12 +10,12 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
   useEffect: (effect: () => void | (() => void)) => hooks.effects.push(effect)
 }))
 import { AccountsPanel } from '../src/renderer/src/AccountsPanel'
-import { Button, IconButton } from '../src/renderer/src/ui'
+import { Button, IconButton, ToggleSwitch } from '../src/renderer/src/ui'
 
 type Element = ReactElement<any>
 const nodes = (element: Element): Element[] => [element, ...[element.props.children].flat(Infinity).filter(child => child && typeof child === 'object').flatMap(nodes)]
 const text = (element: Element): string => [element.props.children].flat(Infinity).map(child => !child || typeof child === 'boolean' ? '' : typeof child === 'object' ? text(child) : String(child)).join('')
-const api = { list: vi.fn(), startLogin: vi.fn(), pollLogin: vi.fn(), cancelLogin: vi.fn(), select: vi.fn(), remove: vi.fn(), validate: vi.fn() }
+const api = { list: vi.fn(), startLogin: vi.fn(), pollLogin: vi.fn(), cancelLogin: vi.fn(), select: vi.fn(), remove: vi.fn(), validate: vi.fn(), setAutoEnterDefault: vi.fn() }
 const first = { id: randomUUID(), uid: '123', name: '测试账号甲', state: 'saved' as const, updatedAt: 1 }
 const second = { id: randomUUID(), uid: '456', name: '测试账号乙', state: 'saved' as const, updatedAt: 1 }
 const empty: AccountList = { accounts: [], activeId: null, secureStorage: true }
@@ -108,5 +108,21 @@ describe('账号管理界面', () => {
     await mount()
     expect(findButton(render(), '添加账号').disabled).toBe(true)
     expect(render().some(element => element.props.role === 'alert' && text(element).includes('不会将凭据写成明文'))).toBe(true)
+  })
+  it('账号面板新增自动默认账号进房设置，默认关闭，显式操作才持久化，失败不假装打开', async () => {
+    await mount()
+    const control = () => render().find(element => element.type === ToggleSwitch)!.props
+    expect(control().checked).toBe(false)
+    expect(control().label).toBe('进入直播间时不询问，自动使用默认账号')
+    expect(api.setAutoEnterDefault).not.toHaveBeenCalled()
+    api.setAutoEnterDefault.mockResolvedValueOnce({ ok: false, error: '无法保存' })
+    control().onCheckedChange(true); await settle()
+    expect(control().checked).toBe(false)
+    expect(text(render()[0])).toContain('无法保存')
+    api.setAutoEnterDefault.mockResolvedValueOnce({ ok: true, data: { ...empty, autoEnterDefault: true } })
+    control().onCheckedChange(true); await settle()
+    expect(api.setAutoEnterDefault).toHaveBeenLastCalledWith(true)
+    expect(control().checked).toBe(true)
+    expect(api.startLogin).not.toHaveBeenCalled()
   })
 })

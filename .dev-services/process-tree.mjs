@@ -20,5 +20,8 @@ export function serviceProcessTree(items, roots, observerPid) {
   }
   const observerTree = collect([observerPid])
   const owned = collect(Array.isArray(roots) ? roots : [roots], observerTree)
-  return [...owned].map(pid => ({ pid, name: byPid.get(pid)?.Name || 'unknown' }))
+  return [...owned].map(pid => {
+    const item = byPid.get(pid)
+    return { pid, name: item?.Name || 'unknown', ...(item?.ExecutablePath ? { executablePath: item.ExecutablePath } : {}), ...(item?.CreatedAt ? { createdAt: item.CreatedAt } : {}) }
+  })
 }

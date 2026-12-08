@@ -15,3 +15,7 @@ test('多根及陈旧根记录仍可核对，循环关系不会无限遍历', ()
   const items = [process(2, 3, 'electron.exe'), process(3, 2, 'utility.exe')]
   assert.deepEqual(serviceProcessTree(items, [1, 2, 3, 3], 99).sort((a, b) => a.pid - b.pid), [{ pid: 1, name: 'unknown' }, { pid: 2, name: 'electron.exe' }, { pid: 3, name: 'utility.exe' }])
 })
+test('资源快照保留创建时间和可执行文件路径用于PID复用核验，不保留命令行', () => {
+  const item = { ...process(2, 1, 'node.exe'), ExecutablePath: 'C:/Program Files/nodejs/node.exe', CreatedAt: '638000000000000001', CommandLine: 'do-not-store-command-line' }
+  assert.deepEqual(serviceProcessTree([item], 2, 99), [{ pid: 2, name: 'node.exe', executablePath: item.ExecutablePath, createdAt: item.CreatedAt }])
+})

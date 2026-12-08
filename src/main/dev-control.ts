@@ -21,7 +21,20 @@ export async function startDevControl(): Promise<void> {
         if (message.command === 'identity') socket.end(JSON.stringify({ ok: true, pid: process.pid, runId }) + '\n')
         else if (message.command === 'status') {
           const window = BrowserWindow.getAllWindows()[0]
-          void window.webContents.executeJavaScript(`JSON.stringify({title: document.title, bridge: typeof window.peek, lookupRoom: typeof window.peek?.lookupRoom, checkRoomStatus: typeof window.peek?.checkRoomStatus, copyRoomAddress: typeof window.peek?.copyRoomAddress, node: typeof window.require, url: location.href, sidebar: [...document.querySelectorAll('[data-sidebar-room]')].map(item => ({id: item.getAttribute('data-sidebar-room'), name: item.querySelector('.room-list-name')?.textContent, state: item.querySelector('.sidebar-live-status')?.getAttribute('aria-label')})), refresh: (() => { const button = document.querySelector('[aria-label="刷新直播间"]'); return button ? {disabled: button.disabled, busy: button.getAttribute('aria-busy')} : null })(), videos: [...document.querySelectorAll('video')].map(video => ({id: video.closest('[data-room-id]')?.getAttribute('data-room-id'), paused: video.paused, hasSource: video.hasAttribute('src') || !!video.srcObject}))})`).then(value => socket.end(JSON.stringify({ ok: true, runId, pid: process.pid, page: JSON.parse(value) }) + '\n')).catch(() => socket.end('{"ok":false,"error":"page not ready"}\n'))
+          void window.webContents.executeJavaScript(`JSON.stringify({title: document.title, bridge: typeof window.peek, lookupRoom: typeof window.peek?.lookupRoom, checkRoomStatus: typeof window.peek?.checkRoomStatus, copyRoomAddress: typeof window.peek?.copyRoomAddress, audience: {list: typeof window.peek?.audience?.list, buttons: document.querySelectorAll('.audience-trigger').length}, node: typeof window.require, url: location.href, sidebar: [...document.querySelectorAll('[data-sidebar-room]')].map(item => ({id: item.getAttribute('data-sidebar-room'), name: item.querySelector('.room-list-name')?.textContent, state: item.querySelector('.sidebar-live-status')?.getAttribute('aria-label')})), refresh: (() => { const button = document.querySelector('[aria-label="刷新直播间"]'); return button ? {disabled: button.disabled, busy: button.getAttribute('aria-busy')} : null })(), videos: [...document.querySelectorAll('video')].map(video => ({id: video.closest('[data-room-id]')?.getAttribute('data-room-id'), paused: video.paused, hasSource: video.hasAttribute('src') || !!video.srcObject}))})`).then(value => socket.end(JSON.stringify({ ok: true, runId, pid: process.pid, page: JSON.parse(value) }) + '\n')).catch(() => socket.end('{"ok":false,"error":"page not ready"}\n'))
+        }
+        else if (message.command === 'emote-health') {
+          // 固定公开表情样例，验证专用协议/CSP/图片解码；不读取消息/账号、不改变视频或进房。
+          const current = BrowserWindow.getAllWindows()[0]
+          void current.webContents.executeJavaScript(`new Promise(resolve => {
+            const image = new Image(); let done = false;
+            const finish = result => { if (done) return; done = true; clearTimeout(timer); image.onload = image.onerror = null; image.src = ''; resolve(result); };
+            const timer = setTimeout(() => finish({loaded: false}), 10000);
+            image.referrerPolicy = 'no-referrer';
+            image.onload = () => finish({loaded: true, width: image.naturalWidth, height: image.naturalHeight});
+            image.onerror = () => finish({loaded: false});
+            image.src = 'bili-emote://image/i0.hdslb.com/bfs/live/6df760280b17a6cbac8c1874d357298f982ba4cf.png';
+          })`).then(image => socket.end(JSON.stringify({ ok: true, runId, image }) + '\n')).catch(() => socket.end('{"ok":false,"error":"emote image unavailable"}\n'))
         }
         else if (message.command === 'account-health') {
           const secureStorage = safeStorage.isEncryptionAvailable() && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')

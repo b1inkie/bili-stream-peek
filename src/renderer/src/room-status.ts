@@ -31,8 +31,7 @@ export async function queryRoomStatuses(ids: string[], query: QueryStatus = id =
   return summary
 }
 
-export function refreshOfflineRooms(query?: QueryStatus): Promise<{ checked: number; started: number; failed: number }> {
-  const state = useBoard.getState()
-  const offline = state.rooms.filter(room => state.liveStatuses[room.id]?.state === 'offline').map(room => room.id)
-  return queryRoomStatuses(offline, query)
+/** 手动刷新所有未正常播放的房间，既能发现开播，也能发现蓝点房间已停播。 */
+export function refreshRoomStatuses(query?: QueryStatus): Promise<{ checked: number; started: number; failed: number }> {
+  return queryRoomStatuses(useBoard.getState().rooms.map(room => room.id), query)
 }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, net, protocol, session } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, net, protocol, screen, session } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
@@ -12,10 +12,22 @@ import { createAccountService } from './accounts/electron'
 import type { AccountService } from './accounts/service'
 import { AccountError } from './accounts/model'
 import { accountIdSchema, loginIdSchema, type AccountResult } from '../shared/accounts'
+import { roomEntryRequestSchema } from '../shared/room-entry'
+import { RoomEntryService } from './room-entry/service'
+import { BilibiliRoomEntryProvider } from './room-entry/provider'
+import { danmakuHistorySchema, danmakuReadSchema, danmakuSubscriptionSchema } from '../shared/danmaku'
+import { BilibiliGuestDanmakuProvider } from './danmaku/provider'
+import { DanmakuService } from './danmaku/service'
+import { danmakuSendSchema } from '../shared/danmaku-send'
+import { FileDanmakuHistoryStore } from './danmaku/history-store'
+import { WindowStateStore, visibleWindowBounds } from './window-state'
+import { AudienceService } from './audience'
+import { EmoteImageService } from './danmaku/emote-images'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'peek', privileges: { standard: true, secure: true, supportFetchAPI: true } },
-  { scheme: 'bili-media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
+  { scheme: 'bili-media', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+  { scheme: 'bili-emote', privileges: { standard: true, secure: true } }
 ])
 app.setName('Bili Stream Peek')
 if (process.env.PEEK_USER_DATA) app.setPath('userData', resolve(process.env.PEEK_USER_DATA))
@@ -24,12 +36,22 @@ if (!single) app.quit()
 
 let window: BrowserWindow | null = null
 let store: WorkspaceStore
+let windowState: WindowStateStore
 let accounts: AccountService
+let roomEntry: RoomEntryService
 const live = new LiveService()
+const audience = new AudienceService()
+const emoteImages = new EmoteImageService()
+let danmaku: DanmakuService
 const devURL = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
-const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' bili-media:; media-src blob: bili-media:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: bili-emote:; font-src 'self'; connect-src 'self' bili-media:; media-src blob: bili-media:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
 
 let quitting = false
+let quitReady = false
+function saveWindowState(): Promise<void> {
+  if (!window || window.isDestroyed() || window.isMinimized() || !windowState) return Promise.resolve()
+  return windowState.save({ version: 1, bounds: window.getNormalBounds(), maximized: window.isMaximized() })
+}
 function isAppURL(value: string): boolean {
   try {
     const url = new URL(value)
@@ -59,11 +81,12 @@ async function createWindow(): Promise<void> {
   privateSession.setPermissionCheckHandler(() => false)
   privateSession.webRequest.onBeforeRequest((details, callback) => {
     const url = new URL(details.url)
-    const allowed = ['peek:', 'bili-media:', 'blob:', 'devtools:'].includes(url.protocol) ||
+    const allowed = ['peek:', 'bili-media:', 'bili-emote:', 'blob:', 'devtools:'].includes(url.protocol) ||
       (!!devURL && (url.origin === new URL(devURL).origin || (url.protocol === 'ws:' && url.host === new URL(devURL).host)))
     callback({ cancel: !allowed })
   })
   privateSession.protocol.handle('bili-media', request => live.handle(request))
+  privateSession.protocol.handle('bili-emote', request => emoteImages.handle(request))
   const root = resolve(__dirname, '../renderer')
   privateSession.protocol.handle('peek', async request => {
     const url = new URL(request.url)
@@ -76,16 +99,26 @@ async function createWindow(): Promise<void> {
       return new Response(response.body, { status: response.status, headers: { 'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream', 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } })
     } catch { return new Response('Not found', { status: 404 }) }
   })
+  const savedWindow = await windowState.load()
+  const bounds = savedWindow ? visibleWindowBounds(savedWindow.bounds, screen.getAllDisplays().map(display => display.workArea)) : {}
   window = new BrowserWindow({
-    title: 'Bili Stream Peek', width: 1380, height: 900, minWidth: 900, minHeight: 620,
+    title: 'Bili Stream Peek', width: 1380, height: 900, ...bounds, minWidth: 900, minHeight: 620,
     frame: false, transparent: true, hasShadow: false, roundedCorners: true, show: false,
     backgroundColor: '#00000000',
     webPreferences: { preload: join(__dirname, '../preload/index.cjs'), partition: 'peek-isolated', sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, devTools: !app.isPackaged }
   })
+  if (savedWindow?.maximized) window.maximize()
+  const recordWindowState = () => {
+    if (!quitting) void saveWindowState().catch(() => console.error('窗口状态保存失败，请检查用户数据目录权限'))
+  }
+  window.on('resized', recordWindowState); window.on('moved', recordWindowState)
+  window.on('maximize', recordWindowState); window.on('unmaximize', recordWindowState)
+  window.on('close', event => { if (quitting && !quitReady) event.preventDefault(); else recordWindowState() })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event, url) => { if (!isAppURL(url)) event.preventDefault() })
   window.webContents.on('will-attach-webview', event => event.preventDefault())
-  window.on('closed', () => { live.dispose(); window = null })
+  window.webContents.on('did-start-navigation', (_event, _url, _inPlace, mainFrame) => { if (mainFrame) { audience.clear(); danmaku.clear(); roomEntry?.clear() } })
+  window.on('closed', () => { audience.clear(); danmaku.clear(); roomEntry?.clear(); live.dispose(); window = null })
   window.once('ready-to-show', () => {
     if (process.env.PEEK_RUN_ID) window?.showInactive()
     else window?.show()
@@ -96,7 +129,10 @@ async function createWindow(): Promise<void> {
 
 if (single) app.whenReady().then(async () => {
   store = new WorkspaceStore(join(app.getPath('userData'), 'workspace.json'))
+  windowState = new WindowStateStore(join(app.getPath('userData'), 'window-state.json'))
   accounts = createAccountService(app.getPath('userData'))
+  roomEntry = new RoomEntryService(accounts, new BilibiliRoomEntryProvider())
+  danmaku = new DanmakuService(new BilibiliGuestDanmakuProvider(), Date.now, roomEntry, new FileDanmakuHistoryStore(join(app.getPath('userData'), 'danmaku-history')))
   const accountHandle = (channel: string, operation: (value: unknown) => Promise<unknown>) => ipcMain.handle(channel, (event, value: unknown) => {
     verifySender(event)
     return accountResult(() => operation(value))
@@ -106,10 +142,29 @@ if (single) app.whenReady().then(async () => {
   accountHandle('accounts:login-poll', id => accounts.pollLogin(loginIdSchema.parse(id)))
   accountHandle('accounts:login-cancel', id => accounts.cancelLogin(loginIdSchema.parse(id)))
   accountHandle('accounts:select', id => accounts.select(accountIdSchema.parse(id)))
-  accountHandle('accounts:remove', id => accounts.remove(accountIdSchema.parse(id)))
+  accountHandle('accounts:remove', async value => { const id = accountIdSchema.parse(value); const result = await accounts.remove(id); roomEntry.leaveAccount(id); return result })
   accountHandle('accounts:validate', id => accounts.validate(accountIdSchema.parse(id)))
+  accountHandle('accounts:auto-enter-default', value => accounts.setAutoEnterDefault(z.boolean().parse(value)))
+  accountHandle('room-entry:list', async () => roomEntry.list())
+  accountHandle('room-entry:enter', value => { const { roomId, accountId } = roomEntryRequestSchema.parse(value); return roomEntry.enter(roomId, accountId) })
+  accountHandle('room-entry:leave', async value => roomEntry.leave(roomIdSchema.parse(value)))
+  accountHandle('danmaku:send', value => roomEntry.send(danmakuSendSchema.parse(value)))
+  const danmakuHandle = (channel: string, operation: (value: unknown) => unknown) => ipcMain.handle(channel, async (event, value: unknown) => {
+    verifySender(event)
+    try { return { ok: true, data: await operation(value) } } catch { return { ok: false, error: '弹幕操作失败，请重试；本地历史读取失败时原文件保留、不会覆盖' } }
+  })
+  danmakuHandle('danmaku:start', async value => { const roomId = roomIdSchema.parse(value); await danmaku.prepare(roomId); return danmaku.start(roomId) })
+  danmakuHandle('danmaku:read', value => { const { subscription, after } = danmakuReadSchema.parse(value); return danmaku.read(subscription, after) })
+  danmakuHandle('danmaku:stop', value => danmaku.stop(danmakuSubscriptionSchema.parse(value)))
+  danmakuHandle('danmaku:history', async value => { const { roomId, before } = danmakuHistorySchema.parse(value); await danmaku.prepare(roomId); return danmaku.history(roomId, before) })
   ipcMain.handle('workspace:load', event => { verifySender(event); return result(() => store.load()) })
-  ipcMain.handle('workspace:save', (event, value: unknown) => { verifySender(event); return result(async () => { await store.save(workspaceSchema.parse(value)); return null }) })
+  ipcMain.handle('workspace:save', (event, value: unknown) => { verifySender(event); return result(async () => {
+    const workspace = workspaceSchema.parse(value)
+    danmaku.retain(workspace.rooms.filter(room => !room.cardClosed && room.danmakuEnabled && !workspace.paused?.[room.id]).map(room => room.id))
+    roomEntry.retain(workspace.rooms.filter(room => !room.cardClosed).map(room => room.id))
+    await store.save(workspace)
+    return null
+  }) })
   ipcMain.handle('room:lookup', (event, value: unknown) => {
     verifySender(event)
     return result(async () => live.lookup(roomInputSchema.parse(value)))
@@ -117,6 +172,10 @@ if (single) app.whenReady().then(async () => {
   ipcMain.handle('room:status', (event, value: unknown) => {
     verifySender(event)
     return result(async () => live.checkStatus(roomIdSchema.parse(value)))
+  })
+  ipcMain.handle('audience:list', (event, value: unknown) => {
+    verifySender(event)
+    return result(async () => audience.list(roomIdSchema.parse(value)))
   })
   ipcMain.handle('room:copy-address', (event, value: unknown) => {
     verifySender(event)
@@ -144,11 +203,18 @@ if (single) app.whenReady().then(async () => {
 app.on('second-instance', () => { window?.restore(); window?.focus() })
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', event => {
+  if (quitReady) return
+  if (store) event.preventDefault() // 保存中收到第二次退出请求也不能提前结束进程。
+  if (quitting) return
+  quitting = true
+  const finalWindow = saveWindowState()
   live.dispose()
+  audience.dispose()
+  emoteImages.dispose()
+  danmaku?.dispose()
+  roomEntry?.dispose()
   accounts?.dispose()
-  if (!quitting && store) {
-    event.preventDefault()
-    quitting = true
-    void Promise.all([store.flush(), accounts?.flush()]).catch(() => console.error('本地数据保存失败，请检查数据目录权限')).finally(() => app.quit())
-  }
+  void Promise.allSettled([store?.flush(), accounts?.flush(), danmaku?.flush(), finalWindow.then(() => windowState?.flush())]).then(results => {
+    if (results.some(result => result.status === 'rejected')) console.error('本地数据保存失败，请检查数据目录权限')
+  }).finally(() => { quitReady = true; app.quit() })
 })

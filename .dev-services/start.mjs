@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { rm } from 'node:fs/promises'
-import { root, argumentsOf, pathsFor, lock, json, atomic, stopOwned, descendants, alive, delay } from './runtime.mjs'
+import { root, argumentsOf, pathsFor, lock, json, atomic, stopOwned, descendants, processIdentities, expectedProcessesForState, remainingOwnedProcesses, delay } from './runtime.mjs'
 
 const options = argumentsOf()
 const paths = pathsFor(options.service, options.name)
@@ -12,13 +12,17 @@ let exited
 async function clean() {
   const current = await json(paths.state)
   if (state && current?.runId === state.runId) {
-    const tree = current.resources || descendants([state.pid, state.workerPid, state.mainPid])
-    let resources = tree.filter(item => item.pid !== process.pid && alive(item.pid))
+    const expected = expectedProcessesForState(current)
+    // 先按旧身份筛根，再采子树；不能将复用的worker PID及其外部子进程重新登记为本项目。
+    const roots = remainingOwnedProcesses(expected)
+    const tree = current.resources || descendants(roots.map(item => item.pid))
+    const originals = new Map(expected.map(item => [item.pid, item]))
+    let resources = remainingOwnedProcesses(tree.filter(item => item.pid !== process.pid).map(item => ({ ...item, ...originals.get(item.pid) })))
     // 子进程 exit 后，系统辅助进程可能稍晚退出；有限等待后仍存活才报残留，不忽略资源。
     const deadline = Date.now() + 1200
     while (resources.length && Date.now() < deadline) {
       await delay(80)
-      resources = resources.filter(item => alive(item.pid))
+      resources = remainingOwnedProcesses(resources)
     }
     if (resources.length) {
       await atomic(paths.state, { ...current, resources })
@@ -39,6 +43,7 @@ try {
   if (old) await stopOwned(paths, { service: options.service, name: options.name, port: old.port })
   const runId = randomUUID(), token = randomUUID()
   state = { root, service: options.service, name: options.name, port: options.port, instance: options.instance || `direct-${runId}`, runId, token, pid: process.pid, pipe: `\\\\.\\pipe\\peek-service-${runId}` }
+  state.processIdentities = processIdentities([process.pid])
   server = createServer(socket => {
     let buffer = ''
     socket.setEncoding('utf8')
@@ -63,19 +68,30 @@ try {
   // fork 保留前台进程树、stdio 和 IPC；不 detached，不弹控制台。
   worker = fork(resolve(root, options.service === 'ui-check' ? '.dev-services/check-worker.mjs' : '.dev-services/worker.mjs'), [], { cwd: root, env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'], windowsHide: true })
   state.workerPid = worker.pid
-  await atomic(paths.state, state)
+  // 先监听exit，避免采集创建时间期间worker已退出却漏掉事件。
   exited = new Promise((resolve, reject) => { worker.once('error', reject); worker.once('exit', (code, signal) => resolve({ code, signal })) })
+  state.processIdentities.push(...processIdentities([worker.pid]))
+  const workerRecorded = atomic(paths.state, state)
   process.on('SIGINT', stop); process.on('SIGTERM', stop)
-  await new Promise((resolve, reject) => {
+  const ready = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('启动就绪超时，保留身份记录以便核查')), 45000)
     worker.on('message', async message => {
-      if (message.mainPid && (message.type === 'child' || message.type === 'ready')) { state.mainPid = message.mainPid; await atomic(paths.state, state) }
-      if (message.type === 'ready') { clearTimeout(timeout); resolve() }
-      if (message.type === 'failure') { clearTimeout(timeout); reject(new Error(message.error)) }
-      if (message.type === 'stop-failed') console.error('[service]', message.error)
+      try {
+        await workerRecorded
+        if (message.mainPid && (message.type === 'child' || message.type === 'ready')) {
+          state.mainPid = message.mainPid
+          if (!state.processIdentities.some(item => item.pid === message.mainPid)) state.processIdentities.push(...processIdentities([message.mainPid]))
+          await atomic(paths.state, state)
+        }
+        if (message.type === 'ready') { clearTimeout(timeout); resolve() }
+        if (message.type === 'failure') { clearTimeout(timeout); reject(new Error(message.error)) }
+        if (message.type === 'stop-failed') console.error('[service]', message.error)
+      } catch (error) { clearTimeout(timeout); reject(error) }
     })
     exited.then(() => { clearTimeout(timeout); reject(new Error('服务在就绪前退出')) })
   })
+  await workerRecorded
+  await ready
   await unlock(); unlock = undefined
   const result = await exited
   await clean()

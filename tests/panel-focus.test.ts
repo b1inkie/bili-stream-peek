@@ -102,6 +102,60 @@ describe('活动栏面板返回状态', () => {
     hint.props.onOpenChange(true)
     expect(renderHint(true).props.open).toBe(false)
   })
+  it('输入提示显式支持鼠标/键盘focus，点击默认关闭不能立即吞掉聚焦提示；blur与Escape正常关闭', () => {
+    const render = () => { hooks.stateCursor = 0; hooks.refCursor = 0; return Hint({ label: '账号额度与发送状态', children: null, showOnFocus: true }) as Element }
+    let hint = render()
+    const trigger = () => descendants(hint).find(element => typeof element.props.onFocus === 'function')!
+    trigger().props.onFocus()
+    hint.props.onOpenChange(false) // Radix鼠标按下会请求关闭，输入焦点仍应展示说明。
+    hint = render(); expect(hint.props.open).toBe(true)
+    trigger().props.onBlur(); hint = render(); expect(hint.props.open).toBe(false)
+    trigger().props.onFocus(); hint = render()
+    descendants(hint).find(element => typeof element.props.onEscapeKeyDown === 'function')!.props.onEscapeKeyDown()
+    hint = render(); expect(hint.props.open).toBe(false)
+  })
+  it('指针专属提示忽略focus和Radix打开请求，悬停延迟显示；点击后仍可显示，移开即关闭', () => {
+    vi.useFakeTimers()
+    try {
+      const render = () => { hooks.stateCursor = 0; hooks.refCursor = 0; return Hint({ label: '发送信息', children: null, hoverOnly: true, delayDuration: 150 }) as Element }
+      let hint = render()
+      const trigger = () => descendants(hint).find(element => typeof element.props.onPointerEnter === 'function')!
+      expect(trigger().props.onFocus).toBeUndefined()
+      hint.props.onOpenChange(true)
+      expect(render().props.open).toBe(false)
+      trigger().props.onPointerEnter({ pointerType: 'mouse' })
+      vi.advanceTimersByTime(149); hint = render(); expect(hint.props.open).toBe(false)
+      vi.advanceTimersByTime(1); hint = render(); expect(hint.props.open).toBe(true)
+      hint.props.onOpenChange(false) // 点击输入框的默认关闭不应让仍悬停的指针失去提示。
+      hint = render(); expect(hint.props.open).toBe(true)
+      trigger().props.onPointerLeave()
+      hint = render(); expect(hint.props.open).toBe(false)
+      hint.props.onOpenChange(true) // 输入框仍聚焦也不能重新打开。
+      expect(render().props.open).toBe(false)
+    } finally { vi.clearAllTimers(); vi.useRealTimers() }
+  })
+  it('指针移开取消尚未执行的悬停，触摸不打开；Esc关闭后不会因残留焦点复现', () => {
+    vi.useFakeTimers()
+    try {
+      const render = () => { hooks.stateCursor = 0; hooks.refCursor = 0; return Hint({ label: '发送信息', children: null, hoverOnly: true, showOnFocus: true, delayDuration: 150 }) as Element }
+      let hint = render()
+      const trigger = () => descendants(hint).find(element => typeof element.props.onPointerEnter === 'function')!
+      expect(trigger().props.onFocus).toBeUndefined() // hoverOnly优先，不改变其他提示的focus语义。
+      trigger().props.onPointerEnter({ pointerType: 'touch' })
+      vi.advanceTimersByTime(200); expect(render().props.open).toBe(false)
+      trigger().props.onPointerEnter({ pointerType: 'mouse' }); trigger().props.onPointerLeave()
+      vi.advanceTimersByTime(200); expect(render().props.open).toBe(false)
+      trigger().props.onPointerEnter({ pointerType: 'pen' }); vi.advanceTimersByTime(150)
+      hint = render(); expect(hint.props.open).toBe(true)
+      descendants(hint).find(element => typeof element.props.onEscapeKeyDown === 'function')!.props.onEscapeKeyDown()
+      hint.props.onOpenChange(true)
+      hint = render(); expect(hint.props.open).toBe(false)
+      trigger().props.onPointerLeave(); trigger().props.onPointerEnter({ pointerType: 'mouse' })
+      vi.advanceTimersByTime(150); hint = render(); expect(hint.props.open).toBe(true)
+      trigger().props.onPointerCancel()
+      expect(render().props.open).toBe(false)
+    } finally { vi.clearAllTimers(); vi.useRealTimers() }
+  })
   it.each(['pointer', 'keyboard'] as const)('Modal %s 关闭仍恢复原入口，并在focus事件前设置提示抑制', async input => {
     const trigger = target(input)
     vi.stubGlobal('document', { activeElement: trigger, querySelector: vi.fn() })

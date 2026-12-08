@@ -2,7 +2,7 @@ import { qualityQnSchema, type Quality, type QualityLevel, type QualityPreferenc
 
 // 仅用于首次播放策略，不作为卡片的实际画质选项。
 export const qualityPreferenceOptions = [
-  { value: 'preview', label: '最低可用档' },
+  { value: 'preview', label: '最低可用档（默认）' },
   { value: 'high', label: '最高可用档' }
 ]
 

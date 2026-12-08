@@ -7,7 +7,7 @@ export const credentialsSchema = z.object({ cookies: z.array(cookieSchema).max(1
 export type Credentials = z.infer<typeof credentialsSchema>
 export const storedAccountSchema = z.object({ id: z.string().uuid(), uid: z.string().regex(/^[1-9]\d{0,18}$/), name: z.string().min(1).max(100), credentials: credentialsSchema, updatedAt: z.number().finite() })
 export type StoredAccount = z.infer<typeof storedAccountSchema>
-export const accountDocumentSchema = z.object({ version: z.literal(1), accounts: z.array(storedAccountSchema).max(20), activeId: z.string().uuid().nullable() }).superRefine((value, ctx) => {
+export const accountDocumentSchema = z.object({ version: z.literal(1), accounts: z.array(storedAccountSchema).max(20), activeId: z.string().uuid().nullable(), autoEnterDefault: z.boolean().optional() }).superRefine((value, ctx) => {
   if (new Set(value.accounts.map(a => a.id)).size !== value.accounts.length || new Set(value.accounts.map(a => a.uid)).size !== value.accounts.length) ctx.addIssue({ code: 'custom', message: '账号重复' })
   if (value.activeId && !value.accounts.some(a => a.id === value.activeId)) ctx.addIssue({ code: 'custom', message: '默认账号不存在' })
 })

@@ -33,7 +33,7 @@ export class AccountService {
     return { id: account.id, uid: account.uid, name: account.name, updatedAt: account.updatedAt, state: status?.state || 'saved', ...(status?.checkedAt ? { checkedAt: status.checkedAt } : {}) }
   }
   private snapshot(): AccountList {
-    return { accounts: this.document!.accounts.map(account => this.summary(account)), activeId: this.document!.activeId, secureStorage: this.vault.available() }
+    return { accounts: this.document!.accounts.map(account => this.summary(account)), activeId: this.document!.activeId, secureStorage: this.vault.available(), autoEnterDefault: this.document!.autoEnterDefault ?? false }
   }
   private mutate(operation: (current: AccountDocument) => AccountDocument | Promise<AccountDocument>): Promise<void> {
     const next = this.queue.catch(() => {}).then(async () => {
@@ -96,7 +96,7 @@ export class AccountService {
       if (!existing && current.accounts.length >= 20) throw new AccountError('最多保存20个账号，请先移除不需要的账号')
       saved = { id: existing?.id || randomUUID(), uid: identity.uid, name: identity.name, credentials, updatedAt: this.now() }
       const accounts = existing ? current.accounts.map(account => account.id === existing.id ? saved : account) : [...current.accounts, saved]
-      return { version: 1, accounts, activeId: current.activeId || saved.id }
+      return { ...current, accounts, activeId: current.activeId || saved.id }
     })
     this.states.set(saved.id, { state: 'valid', checkedAt: this.now() })
     challenge.result = this.summary(saved)
@@ -146,6 +146,31 @@ export class AccountService {
       if (!(error instanceof SessionExpiredError)) throw error
     } finally { this.requests.delete(controller) }
     return this.snapshot()
+  }
+  async setAutoEnterDefault(value: boolean): Promise<AccountList> {
+    if (typeof value !== 'boolean') throw new AccountError('账号设置无效')
+    await this.mutate(current => ({ ...current, autoEnterDefault: value }))
+    return this.snapshot()
+  }
+  /** 仅供主进程固定进房适配器调用，绝不注册为IPC或返回给renderer。 */
+  async roomIdentity(id: string, signal: AbortSignal): Promise<{ account: AccountSummary; credentials: Credentials; isCurrent: () => boolean }> {
+    accountIdSchema.parse(id)
+    await this.ready(); await this.queue.catch(() => {})
+    const account = this.document!.accounts.find(item => item.id === id)
+    if (!account) throw new AccountError('账号已不存在，请重新选择')
+    if (this.states.get(id)?.state === 'expired') throw new SessionExpiredError('账号登录已失效，请重新扫码')
+    const controller = new AbortController(); this.requests.add(controller)
+    try {
+      const identity = await this.provider.identity(account.credentials, AbortSignal.any([signal, controller.signal]))
+      if (identity.uid !== account.uid) throw new AccountError('账号身份不匹配，请重新扫码')
+      const isCurrent = () => !this.closed && this.states.get(id)?.state !== 'expired' && this.document?.accounts.find(item => item.id === id)?.credentials === account.credentials
+      if (signal.aborted || !isCurrent()) throw new AccountError('进房已取消或账号已变更')
+      this.states.set(id, { state: 'valid', checkedAt: this.now() })
+      return { account: this.summary(account), credentials: account.credentials, isCurrent }
+    } catch (error) {
+      if (error instanceof SessionExpiredError) this.states.set(id, { state: 'expired', checkedAt: this.now() })
+      throw error
+    } finally { this.requests.delete(controller) }
   }
   dispose(): void {
     this.closed = true; this.loginGeneration++

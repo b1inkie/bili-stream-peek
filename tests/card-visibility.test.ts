@@ -101,7 +101,7 @@ describe('卡片收起与直播间删除分离', () => {
       const saved = await new WorkspaceStore(file).load()
       expect(saved.rooms[0]).toEqual(closed)
       expect(visibleCards(saved.rooms).map(room => room.id)).toEqual(['7'])
-      expect(restorePauseState(saved.rooms, saved.paused, { '6': false })).toEqual({ '6': true, '7': true })
+      expect(restorePauseState(saved.rooms)).toEqual({ '6': true, '7': true })
       expect(workspaceSchema.parse({ version: 1, rooms }).rooms.every(room => !room.cardClosed)).toBe(true)
       expect(workspaceSchema.safeParse({ version: 1, rooms: [{ ...rooms[0], cardClosed: 'true' }] }).success).toBe(false)
     } finally { await rm(directory, { recursive: true }) }

@@ -8,11 +8,13 @@ import { roomDragPreviewPosition, roomDragScrollSpeed, roomDropTarget, type Room
 import { useBoard } from './store'
 import { Hint } from './ui'
 import { RoomContextMenu, type RoomContextMenuState } from './RoomContextMenu'
+import { observeRoomEntries, useRoomEntries } from './room-entry-state'
+import { RoomPresenceIcon } from './RoomPresenceIcon'
 
 interface DragPreview extends RoomDragPreview { name: string; indicator: SidebarStatus }
 
 export function RoomStatusIcon({ status }: { status: SidebarStatus }) {
-  return <span className={`sidebar-live-status ${status}`} role="img" aria-label={sidebarStatusLabel[status]}>{status === 'offline' ? <X size={15} strokeWidth={2.5} /> : status === 'playing' ? <ScanEye size={16} strokeWidth={1.8} /> : status === 'live' ? <span className="live-blue-dot" /> : <CircleDashed size={12} />}</span>
+  return <span className={`sidebar-live-status ${status}`} role="img" aria-label={sidebarStatusLabel[status]}>{status === 'entered' || status === 'entered-playing' || status === 'entered-paused' ? <RoomPresenceIcon status={status} /> : status === 'offline' ? <X size={15} strokeWidth={2.5} /> : status === 'playing' ? <ScanEye size={16} strokeWidth={1.8} /> : status === 'live' ? <span className="live-blue-dot" /> : <CircleDashed size={12} />}</span>
 }
 interface DragSession {
   id: string
@@ -34,6 +36,7 @@ export function SidebarRoomList({ selected, onSelect }: { selected: string; onSe
   const paused = useBoard(state => state.paused)
   const playback = useBoard(state => state.playback)
   const liveStatuses = useBoard(state => state.liveStatuses)
+  const entries = useRoomEntries(state => state.entries)
   const list = useRef<HTMLDivElement>(null)
   const session = useRef<DragSession | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
@@ -43,6 +46,7 @@ export function SidebarRoomList({ selected, onSelect }: { selected: string; onSe
   const previewElement = useRef<HTMLDivElement>(null)
   const [contextMenu, setContextMenu] = useState<RoomContextMenuState | null>(null)
   const [copyNotice, setCopyNotice] = useState('')
+  useEffect(() => observeRoomEntries(), [])
   useEffect(() => {
     if (!copyNotice) return
     const timer = setTimeout(() => setCopyNotice(''), 3500)
@@ -117,7 +121,7 @@ export function SidebarRoomList({ selected, onSelect }: { selected: string; onSe
     const rect = row.getBoundingClientRect()
     const preview: DragPreview = {
       width: rect.width, height: rect.height, offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top,
-      name: roomDisplayName(room), indicator: sidebarStatus(liveStatuses[id]?.state, playback[id]?.phase, !!paused[id])
+      name: roomDisplayName(room), indicator: sidebarStatus(liveStatuses[id]?.state, playback[id]?.phase, !!paused[id], !room.cardClosed ? entries[id]?.phase : undefined)
     }
     handle.focus({ preventScroll: true })
     handle.setPointerCapture(event.pointerId)
@@ -159,7 +163,8 @@ export function SidebarRoomList({ selected, onSelect }: { selected: string; onSe
   return <div ref={list} className={`room-list ${dragging ? 'is-sorting' : ''}`}>
     {rooms.length === 0 ? <div className="room-list-empty">还没有添加直播间</div> : rooms.map((room, index) => {
       const status = playback[room.id]
-      const indicator = sidebarStatus(liveStatuses[room.id]?.state, status?.phase, !!paused[room.id])
+      const entry = !room.cardClosed ? entries[room.id] : undefined
+      const indicator = sidebarStatus(liveStatuses[room.id]?.state, status?.phase, !!paused[room.id], entry?.phase)
       const stateLabel = sidebarStatusLabel[indicator]
       const edge = target?.id === room.id ? target.edge : undefined
       return <div key={room.id} data-sidebar-room={room.id}
@@ -203,7 +208,7 @@ export function SidebarRoomList({ selected, onSelect }: { selected: string; onSe
               announce(room.id)
             }}><Menu size={15} /></button>
         </Hint>
-        <Hint side="right" className="room-details-tooltip" disabled={!!dragging || !!contextMenu} label={<div className="room-details"><strong>{roomDisplayName(room)}</strong><dl><div><dt>标题</dt><dd>{room.title || '暂未获取'}</dd></div><div><dt>房间号</dt><dd>{room.id}</dd></div><div><dt>状态</dt><dd className={`room-status-value ${indicator}`}>{stateLabel}</dd></div><div><dt>画质</dt><dd>{qualityFeedback(status?.quality, !!paused[room.id])}</dd></div></dl></div>}>
+        <Hint side="right" className="room-details-tooltip" disabled={!!dragging || !!contextMenu} label={<div className="room-details"><strong>{roomDisplayName(room)}</strong><dl><div><dt>标题</dt><dd>{room.title || '暂未获取'}</dd></div><div><dt>房间号</dt><dd>{room.id}</dd></div><div><dt>状态</dt><dd className={`room-status-value ${indicator}`}>{stateLabel}</dd></div>{entry?.phase === 'entered' && <div><dt>进房账号</dt><dd>{entry.accountName}</dd></div>}<div><dt>画质</dt><dd>{qualityFeedback(status?.quality, !!paused[room.id])}</dd></div></dl></div>}>
           <button type="button" className="room-list-focus" aria-current={selected === room.id ? 'true' : undefined} aria-haspopup="menu" aria-expanded={contextMenu?.roomId === room.id}
             onPointerMove={event => { delete event.currentTarget.dataset.suppressHint }} onBlur={event => { delete event.currentTarget.dataset.suppressHint }} onClick={() => onSelect(room.id)}>
             <span className="room-list-name">{roomDisplayName(room)}</span><RoomStatusIcon status={indicator} />

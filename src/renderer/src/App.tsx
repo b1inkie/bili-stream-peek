@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Headphones, Info, Keyboard, Minus, MonitorPlay, Pause, Play, Plus, Radio, RefreshCw, Scan, Settings, ShieldCheck, UserRound, VolumeX, X } from 'lucide-react'
 import { version } from '../../../package.json'
-import { MAX_ROOMS, pauseStateSchema, type QualityPreference } from '../../shared/contracts'
+import { MAX_ROOMS, type QualityPreference } from '../../shared/contracts'
 import { parseRoomInput, type RoomInput } from '../../shared/room-input'
 import { LiveTile } from './LiveTile'
 import { useBoard } from './store'
@@ -9,7 +9,7 @@ import { ActivityPanelButton, Button, Hint, HintProvider, IconButton, Modal, The
 import { SidebarRoomList } from './SidebarRoomList'
 import { restorePauseState } from '../../shared/playback-state'
 import { qualityPreferenceOptions } from '../../shared/quality'
-import { queryRoomStatuses, refreshOfflineRooms } from './room-status'
+import { queryRoomStatuses, refreshRoomStatuses } from './room-status'
 import { reconcileCanvasOrder } from '../../shared/room-order'
 import { isShortcutControlTarget, isShortcutEditingTarget, resolveShortcutSettings, shortcutAction } from '../../shared/shortcuts'
 import { ShortcutSettings } from './ShortcutSettings'
@@ -19,11 +19,13 @@ import { ArrangeControl } from './ArrangeControl'
 import { titlebarFocusEvents } from './panel-focus'
 import { AccountsPanel } from './AccountsPanel'
 import { normalizeVisibleLayout, visibleCards } from '../../shared/card-visibility'
+import { COMMENT_PANEL_GAP, COMMENT_PANEL_WIDTH } from '../../shared/danmaku-preferences'
+import { playbackSpaceEvents, type PlaybackInputState } from './playback-space'
 
 export function App() {
   const rooms = useBoard(state => state.rooms)
   const paused = useBoard(state => state.paused)
-  const liveStatuses = useBoard(state => state.liveStatuses)
+  const playback = useBoard(state => state.playback ?? {})
   const checkingStatus = useBoard(state => state.checkingStatus)
   const [refreshingRooms, setRefreshingRooms] = useState(false)
   const refreshInProgress = useRef(false)
@@ -31,6 +33,7 @@ export function App() {
   const shortcuts = useBoard(state => state.shortcuts)
   const avoidOverlap = useBoard(state => state.avoidOverlap)
   const arrangementGap = useBoard(state => state.arrangementGap ?? 8)
+  const danmakuStyle = useBoard(state => state.danmakuStyle ?? 'comments')
   const geometryPreview = useBoard(state => state.geometryPreview)
   const geometryGesture = useBoard(state => state.geometryGesture)
   const viewport = useBoard(state => state.viewport)
@@ -40,7 +43,8 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [accountsOpen, setAccountsOpen] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const sidebarOpen = useBoard(state => state.sidebarOpen ?? true)
+  const setSidebarOpen = (value: boolean | ((current: boolean) => boolean)) => useBoard.getState().setSidebarOpen(typeof value === 'function' ? value(useBoard.getState().sidebarOpen ?? true) : value)
   const [input, setInput] = useState('')
   const [inputError, setInputError] = useState('')
   const [inputKind, setInputKind] = useState<RoomInput['kind']>('room')
@@ -48,11 +52,13 @@ export function App() {
   const addRequest = useRef(0)
   const changeAddOpen = (open: boolean) => { addRequest.current++; setAdding(false); setAddOpen(open) }
   useEffect(() => () => { addRequest.current++ }, [])
-  const [defaultQuality, setDefaultQuality] = useState<QualityPreference>('preview')
+  const defaultQuality = useBoard(state => state.defaultQuality ?? 'preview')
+  const setDefaultQuality = (value: QualityPreference) => useBoard.getState().setDefaultQuality(value)
   const [selected, setSelected] = useState('')
   const [order, setOrder] = useState<string[]>([])
   const canvasOrder = useRef<string[]>([])
   const pendingCardFocus = useRef<string | null>(null)
+  const playbackInput = useRef<PlaybackInputState>({ mode: 'keyboard', spaceClaimed: false })
   const openRooms = visibleCards(rooms)
   const [toast, setToast] = useState('')
   const [storageError, setStorageError] = useState('')
@@ -60,51 +66,35 @@ export function App() {
   const [viewportWidth, setViewportWidth] = useState(1200)
   const allPaused = openRooms.length > 0 && openRooms.every(room => paused[room.id])
   const activeCount = openRooms.filter(room => !paused[room.id]).length
-  const offlineCount = rooms.filter(room => liveStatuses[room.id]?.state === 'offline').length
+  const refreshableCount = rooms.filter(room => paused[room.id] || playback[room.id]?.phase !== 'playing').length
   const refreshRooms = async () => {
     if (refreshInProgress.current) return
     if (typeof window.peek.checkRoomStatus !== 'function') { setToast('桌面接口尚未更新，请通过 Portkeeper 重启此实例'); return }
-    refreshInProgress.current = true
-    setRefreshingRooms(true)
+    refreshInProgress.current = true; setRefreshingRooms(true)
     try {
-      const result = await refreshOfflineRooms()
-      setToast(result.failed ? `已检查 ${result.checked} 个房间，${result.started} 个已开播；${result.failed} 个查询失败，状态保留` : result.started ? `${result.started} 个房间已开播，未自动播放` : result.checked ? '已检查，暂无新开播' : '没有待刷新的未开播房间')
+      const result = await refreshRoomStatuses()
+      setToast(result.failed ? `已检查 ${result.checked} 个房间；${result.failed} 个查询失败，状态保留` : result.started ? `已检查 ${result.checked} 个房间，${result.started} 个已开播，未自动播放` : result.checked ? `已更新 ${result.checked} 个房间的开播状态，未自动播放` : '没有待刷新的房间，正在播放的直播未受影响')
     } finally { refreshInProgress.current = false; setRefreshingRooms(false) }
   }
-
   useEffect(() => {
-    const snapshot = () => {
-      const state = useBoard.getState()
-      if (!state.loaded) return
-      try { sessionStorage.setItem('peek:pause-intent', JSON.stringify(restorePauseState(state.rooms, state.paused))) } catch { /* 磁盘保存仍由 workspace 接口承担。 */ }
-    }
-    snapshot()
-    const unsubscribe = useBoard.subscribe(snapshot)
-    return () => { snapshot(); unsubscribe() }
-  }, [])
-  useEffect(() => {
-    // React 热更新会重跑 effect；已加载时保留当前房间与暂停状态，不用磁盘旧快照覆盖。
     if (useBoard.getState().loaded) { setCanSave(true); return }
     let disposed = false
     void window.peek.loadWorkspace().then(result => {
       if (disposed) return
       if (result.ok) {
-        let current: Record<string, boolean> | undefined
-        try { current = pauseStateSchema.parse(JSON.parse(sessionStorage.getItem('peek:pause-intent') || 'null')) } catch { /* 首次启动只使用持久布局。 */ }
-        const restoredPaused = restorePauseState(result.data.rooms, result.data.paused, current)
+        const restoredPaused = restorePauseState(result.data.rooms)
         const avoidOverlap = result.data.avoidOverlap ?? false
         const arrangementGap = result.data.arrangementGap ?? 8
         const restoredRooms = avoidOverlap ? normalizeVisibleLayout(result.data.rooms, useBoard.getState().viewport, arrangementGap).rooms : result.data.rooms
-        useBoard.setState({ rooms: restoredRooms, paused: restoredPaused, controlsOnFocus: result.data.controlsOnFocus ?? true, shortcuts: resolveShortcutSettings(result.data.shortcuts), avoidOverlap, arrangementGap, loaded: true }); setCanSave(true)
-      }
-      else { setStorageError(result.error); useBoard.setState({ loaded: true }) }
+        useBoard.setState({ rooms: restoredRooms, paused: restoredPaused, controlsOnFocus: result.data.controlsOnFocus ?? true, shortcuts: resolveShortcutSettings(result.data.shortcuts), avoidOverlap, arrangementGap, danmakuStyle: result.data.danmakuStyle ?? 'comments', defaultQuality: result.data.defaultQuality ?? 'preview', sidebarOpen: result.data.sidebarOpen ?? true, loaded: true }); setCanSave(true)
+      } else { setStorageError(result.error); useBoard.setState({ loaded: true }) }
     })
     return () => { disposed = true }
   }, [])
   useEffect(() => {
     if (!canSave || !useBoard.getState().loaded) return
-    void window.peek.saveWorkspace({ version: 1, rooms, paused, controlsOnFocus, shortcuts, avoidOverlap, arrangementGap }).then(result => { if (!result.ok) setStorageError(result.error); else setStorageError('') })
-  }, [rooms, paused, controlsOnFocus, shortcuts, avoidOverlap, arrangementGap, canSave])
+    void window.peek.saveWorkspace({ version: 1, rooms, paused, controlsOnFocus, shortcuts, avoidOverlap, arrangementGap, danmakuStyle, defaultQuality, sidebarOpen }).then(result => { if (!result.ok) setStorageError(result.error); else setStorageError('') })
+  }, [rooms, paused, controlsOnFocus, shortcuts, avoidOverlap, arrangementGap, danmakuStyle, defaultQuality, sidebarOpen, canSave])
   useEffect(() => {
     const state = useBoard.getState()
     if (!state.loaded || typeof window.peek.checkRoomStatus !== 'function') return
@@ -129,16 +119,30 @@ export function App() {
     return () => observer.disconnect()
   }, [])
   useEffect(() => {
+    const toggleSelectedPlayback = () => useBoard.getState().togglePlayback(selected)
+    const pointerSpace = playbackSpaceEvents(playbackInput.current, shortcuts,
+      () => addOpen || settingsOpen || aboutOpen || shortcutsOpen || accountsOpen || !!document.querySelector('[role="dialog"],.room-context-menu'), toggleSelectedPlayback)
     const shortcut = (event: KeyboardEvent) => {
       const action = shortcutAction(event, shortcuts, { editable: isShortcutEditingTarget(event.target), interactive: isShortcutControlTarget(event.target), modalOpen: addOpen || settingsOpen || aboutOpen || shortcutsOpen || accountsOpen || !!document.querySelector('[role="dialog"],[role="menu"]') })
       if (!action) return
       event.preventDefault()
       if (action === 'toggleSidebar') setSidebarOpen(open => !open)
       if (action === 'addRoom') { setInputError(''); setAddOpen(true) }
-      if (action === 'togglePlayback') useBoard.getState().togglePlayback(selected)
+      if (action === 'togglePlayback') toggleSelectedPlayback()
     }
+    // 捕获早于按钮、滑条/弹幕工具栏的React处理；不让鼠标残留焦点把Space变成按钮click。
+    window.addEventListener('pointerdown', pointerSpace.pointerdown, true)
+    window.addEventListener('keydown', pointerSpace.keydown, true)
+    window.addEventListener('keyup', pointerSpace.keyup, true)
+    window.addEventListener('blur', pointerSpace.blur)
     window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
+    return () => {
+      window.removeEventListener('pointerdown', pointerSpace.pointerdown, true)
+      window.removeEventListener('keydown', pointerSpace.keydown, true)
+      window.removeEventListener('keyup', pointerSpace.keyup, true)
+      window.removeEventListener('blur', pointerSpace.blur)
+      window.removeEventListener('keydown', shortcut)
+    }
   }, [shortcuts, selected, addOpen, settingsOpen, aboutOpen, shortcutsOpen, accountsOpen])
   const focusTile = (id: string) => { setSelected(id); setOrder(previous => bringCardToFront(previous, id)) }
   const selectSidebarRoom = (id: string) => {
@@ -191,7 +195,8 @@ export function App() {
     finally { if (generation === addRequest.current) setAdding(false) }
   }
   const collisionBounds = avoidOverlap ? geometryGesture?.bounds ?? layoutBounds(openRooms, viewport || { width: viewportWidth, height: 620 }) : null
-  const worldWidth = collisionBounds?.width ?? Math.max(viewportWidth, ...openRooms.map(room => room.x + room.width + 48))
+  const commentRight = danmakuStyle === 'comments' ? Math.max(0, ...openRooms.filter(room => room.commentPreferences?.placement !== 'inside').map(room => room.x + room.width + COMMENT_PANEL_GAP + COMMENT_PANEL_WIDTH + 24)) : 0
+  const worldWidth = Math.max(commentRight, collisionBounds?.width ?? Math.max(viewportWidth, ...openRooms.map(room => room.x + room.width + 48)))
   const worldHeight = collisionBounds?.height ?? Math.max(620, ...openRooms.map(room => room.y + room.height + 120))
   const displayedRooms = visibleCards(geometryPreview ? applyLayoutGeometry(rooms, geometryPreview) : rooms)
   canvasOrder.current = reconcileCanvasOrder(canvasOrder.current, displayedRooms)
@@ -227,7 +232,7 @@ export function App() {
         </nav>
         <aside id="room-sidebar" className="sidebar" aria-label="直播间" hidden={!sidebarOpen}>
           <div className="sidebar-section-title"><h2>直播间</h2><span>{rooms.length} / {MAX_ROOMS}</span></div>
-          <div className="sidebar-actions" role="toolbar" aria-label="直播间操作"><IconButton label="刷新直播间" hint={<><strong className="tooltip-title">刷新直播间</strong><span className="tooltip-description">检查未开播的直播间是否已开播，并更新列表状态。不会自动播放直播。</span></>} hintSide="right" hintDelayDuration={50} hintClassName="sidebar-action-hint" disabled={!offlineCount || refreshingRooms || Object.values(checkingStatus).some(Boolean)} aria-busy={refreshingRooms} onClick={() => { void refreshRooms() }}><RefreshCw size={15} className={refreshingRooms ? 'spin' : ''} /></IconButton></div>
+          <div className="sidebar-actions" role="toolbar" aria-label="直播间操作"><IconButton label="刷新直播间" hint={<><strong className="tooltip-title">刷新直播间</strong><span className="tooltip-description">更新未在正常播放的直播间开播状态，包括已开播、未开播和待查询的房间。不会自动播放或打断正在播放的直播。</span></>} hintSide="right" hintDelayDuration={50} hintClassName="sidebar-action-hint" disabled={!refreshableCount || refreshingRooms || Object.values(checkingStatus).some(Boolean)} aria-busy={refreshingRooms} onClick={() => { void refreshRooms() }}><RefreshCw size={15} className={refreshingRooms ? 'spin' : ''} /></IconButton></div>
           <SidebarRoomList selected={selected} onSelect={selectSidebarRoom} />
         </aside>
         <main className="workspace-main" aria-label="直播画布">
@@ -248,7 +253,7 @@ export function App() {
           <input id="room-id" className={`text-input ${inputError ? 'invalid' : ''}`} placeholder={inputKind === 'uid' ? 'UID 或 https://space.bilibili.com/UID' : '房间号或 https://live.bilibili.com/房间号'} value={input} disabled={adding} onChange={event => { setInput(event.target.value); setInputError('') }} autoComplete="off" aria-describedby="room-id-error" />
           <div id="room-id-error" className="field-message" role={inputError ? 'alert' : undefined}>{inputError || (adding ? '正在查询直播间…' : inputKind === 'uid' ? '自动提取 UID，查询对应直播间。' : '自动提取直播间 ID，支持带参数的分享链接。')}</div>
           <div className="form-row"><label className="field-label">首次选流策略</label><ThemedSelect label="初始画质" value={defaultQuality} onChange={value => setDefaultQuality(value as QualityPreference)} options={qualityPreferenceOptions} /></div>
-          <div className="info-callout"><ShieldCheck size={16} /><p>不主动建立弹幕连接或发送进房上报。<br />这不代表平台无法记录媒体请求。</p></div>
+          <div className="info-callout"><ShieldCheck size={16} /><p>默认匿名 Peek，不主动进房。<br />只有点击卡片进房按钮才使用所选账号；平台仍可能记录媒体请求。</p></div>
           <div className="modal-actions"><Button type="button" onClick={() => changeAddOpen(false)}>取消</Button><Button variant="primary" type="submit" disabled={adding}><Plus size={16} />{adding ? '正在查询…' : '添加并播放'}</Button></div>
         </form>
       </Modal>
@@ -258,10 +263,13 @@ export function App() {
       <Modal open={shortcutsOpen} onOpenChange={setShortcutsOpen} title="快捷键" restoreFocusSelector="[data-shortcuts-trigger]" onEscapeKeyDown={event => { if (event.target instanceof Element && event.target.closest('[data-shortcut-recorder][aria-pressed="true"]')) event.preventDefault() }}>
         <ShortcutSettings />
       </Modal>
-      <Modal open={settingsOpen} onOpenChange={setSettingsOpen} title="设置" restoreFocusSelector="[data-settings-trigger]">
-        <Hint delayDuration={50} className="settings-hint" label="用于新添加窗口的首次选流，之后只显示当前直播实际可用的档位。" side="top"><div className="form-row settings-preference"><strong>新窗口选流策略</strong><ThemedSelect label="默认画质" contentClassName="settings-select" value={defaultQuality} onChange={value => setDefaultQuality(value as QualityPreference)} options={qualityPreferenceOptions} /></div></Hint>
-        <Hint delayDuration={50} className="settings-hint" label="开启后，仅正常播放的卡片在鼠标移入或键盘聚焦时显示控件；暂停、连接中、缓冲及播放失败时始终显示。关闭后所有卡片常显，控件均覆盖在画面内。" side="top"><div className="form-row settings-toggle"><strong>卡片控件在聚焦时显示</strong><ToggleSwitch label="卡片控件在聚焦时显示" checked={controlsOnFocus} onCheckedChange={value => useBoard.getState().setControlsOnFocus(value)} /></div></Hint>
-        <Hint delayDuration={50} className="settings-hint" side="top" label={<><strong className="tooltip-warning">实验性功能，可能效果不佳。</strong><span>开启时先整理已有重叠或越界。拖动、缩放会沿操作方向推开其他卡片；到边缘时按比例缩小，达到最小尺寸则限制操作。松手保存，Esc取消，不改变播放状态。</span></>}><div className="form-row settings-toggle"><strong>卡片避免重叠</strong><ToggleSwitch label="卡片避免重叠" checked={!!avoidOverlap} onCheckedChange={value => { useBoard.getState().setAvoidOverlap(value); if (value) setToast('已启用避免重叠，必要时已整理布局') }} /></div></Hint>
+      <Modal open={settingsOpen} onOpenChange={setSettingsOpen} title="设置" className="settings-modal" restoreFocusSelector="[data-settings-trigger]">
+        <div className="settings-list">
+          <Hint delayDuration={50} className="settings-hint" label="用于新添加窗口的首次选流，之后只显示当前直播实际可用的档位。" side="top"><div className="settings-row settings-preference"><strong>新窗口选流策略</strong><ThemedSelect label="默认画质" contentClassName="settings-select" value={defaultQuality} onChange={value => setDefaultQuality(value as QualityPreference)} options={qualityPreferenceOptions} /></div></Hint>
+          <Hint delayDuration={50} className="settings-hint" label="评论列表默认显示在每张直播卡片右侧；也可切换为滚动弹幕。切换样式不改变播放、账号或游客连接。" side="top"><div className="settings-row settings-preference"><strong>弹幕样式</strong><ThemedSelect label="弹幕样式" contentClassName="settings-select" value={danmakuStyle} onChange={value => useBoard.getState().setDanmakuStyle(value as 'overlay' | 'comments')} options={[{ value: 'comments', label: '评论列表（默认）' }, { value: 'overlay', label: '滚动弹幕' }]} /></div></Hint>
+          <Hint delayDuration={50} className="settings-hint" label="开启后，仅正常播放的卡片在鼠标移入或键盘聚焦时显示控件；暂停、连接中、缓冲及播放失败时始终显示。关闭后所有卡片常显，控件均覆盖在画面内。" side="top"><div className="settings-row settings-toggle"><strong>卡片控件在聚焦时显示</strong><ToggleSwitch label="卡片控件在聚焦时显示" checked={controlsOnFocus} onCheckedChange={value => useBoard.getState().setControlsOnFocus(value)} /></div></Hint>
+          <Hint delayDuration={50} className="settings-hint" side="top" label={<><strong className="tooltip-warning">实验性功能，可能效果不佳。</strong><span>开启时先整理已有重叠或越界。拖动、缩放会沿操作方向推开其他卡片；到边缘时按比例缩小，达到最小尺寸则限制操作。松手保存，Esc取消，不改变播放状态。</span></>}><div className="settings-row settings-toggle"><strong>卡片避免重叠</strong><ToggleSwitch label="卡片避免重叠" checked={!!avoidOverlap} onCheckedChange={value => { useBoard.getState().setAvoidOverlap(value); if (value) setToast('已启用避免重叠，必要时已整理布局') }} /></div></Hint>
+        </div>
       </Modal>
       <Modal open={aboutOpen} onOpenChange={setAboutOpen} title="关于" restoreFocusSelector="[data-about-trigger]">
         <div className="about-identity"><div className="about-symbol"><MonitorPlay size={29} strokeWidth={1.5} /></div><strong>BILI STREAM PEEK</strong><p>多直播画布</p></div>

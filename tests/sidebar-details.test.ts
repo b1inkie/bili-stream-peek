@@ -4,8 +4,15 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { newTile } from '../src/shared/layout'
 import { sidebarStatusLabel } from '../src/shared/live-status'
+import { useRoomEntries } from '../src/renderer/src/room-entry-state'
+import type { RoomEntryStatus } from '../src/shared/room-entry'
 
 const board = vi.hoisted(() => ({ state: null as any }))
+const entries = vi.hoisted(() => ({ state: { entries: {} as Record<string, RoomEntryStatus> } }))
+vi.mock('../src/renderer/src/room-entry-state', () => ({
+  useRoomEntries: Object.assign((selector: (state: unknown) => unknown) => selector(entries.state), { setState: (state: typeof entries.state) => { entries.state = state } }),
+  observeRoomEntries: () => () => {}
+}))
 vi.mock('react', async original => ({
   ...await original<typeof import('react')>(),
   useRef: (current: unknown) => ({ current }),
@@ -22,9 +29,10 @@ function descendants(element: Element): Element[] {
 function text(element: Element): string {
   return [element.props.children].flat(Infinity).map(child => child == null || typeof child === 'boolean' ? '' : typeof child === 'object' ? text(child) : String(child)).join('')
 }
-function details(state: 'offline' | 'live' | undefined, phase: string, paused = false, error?: string) {
+function details(state: 'offline' | 'live' | undefined, phase: string, paused = false, error?: string, entry?: RoomEntryStatus, cardClosed = false) {
+  useRoomEntries.setState({ entries: entry ? { '6': entry } : {} })
   board.state = {
-    rooms: [{ ...newTile('6', 0, 1000), anchor: '测试主播', title: '测试标题' }],
+    rooms: [{ ...newTile('6', 0, 1000), anchor: '测试主播', title: '测试标题', cardClosed }],
     paused: { '6': paused }, playback: { '6': { phase, error } },
     liveStatuses: state ? { '6': { state, checkedAt: 1 } } : {}
   }
@@ -32,7 +40,7 @@ function details(state: 'offline' | 'live' | undefined, phase: string, paused = 
   const hint = descendants(tree).find(element => element.props.className === 'room-details-tooltip')!
   return hint.props.label as Element
 }
-afterEach(() => { board.state = null })
+afterEach(() => { board.state = null; useRoomEntries.setState({ entries: {} }) })
 
 describe('条目提示统一状态行', () => {
   it('未开播只在状态行显示一次，去掉底部重复的主播暂未开播信息', () => {
@@ -63,12 +71,37 @@ describe('条目提示统一状态行', () => {
       expect(text(status)).toBe(sidebarStatusLabel[expected])
     }
   })
-  it('状态文字与图标共用红蓝紫灰主题色，选择器不被普通dd样式覆盖', () => {
+  it('状态文字与图标共用主题色，观看绿/陪伴琥珀的选择器不被普通dd样式覆盖', () => {
     const css = readFileSync(resolve('src/renderer/src/styles.css'), 'utf8')
-    for (const [status, token] of [['offline', 'offline'], ['live', 'live'], ['playing', 'peek'], ['unknown', 'unknown']]) {
+    for (const [status, token] of [['offline', 'offline'], ['live', 'live'], ['playing', 'peek'], ['unknown', 'unknown'], ['entered', 'entered'], ['entered-playing', 'watching'], ['entered-paused', 'accompanying']]) {
       const rule = new RegExp(`\\.sidebar-live-status\\.${status},\\s*\\.room-details \\.room-status-value\\.${status}\\s*\\{\\s*color:\\s*var\\(--status-${token}\\);\\s*\\}`)
       expect(css).toMatch(rule)
     }
     expect(css).not.toContain('.room-details>p')
+  })
+  it('已进房分观看/暂停陪伴及绑定账号；进入中/退出/断线/收起均不残留假进房', () => {
+    const entry: RoomEntryStatus = { roomId: '6', accountId: 'test-account', accountName: '测试进房账号', phase: 'entered' }
+    for (const paused of [false, true]) {
+      const content = details('live', paused ? 'paused' : 'playing', paused, undefined, entry)
+      const expected = paused ? 'entered-paused' : 'entered-playing'
+      expect(text(descendants(content).find(element => element.props.className === `room-status-value ${expected}`)!)).toBe(sidebarStatusLabel[expected])
+      expect(text(content)).toContain('进房账号测试进房账号')
+      expect(text(content)).not.toContain('Peek · 外部预览')
+    }
+    for (const phase of ['loading', 'error']) {
+      const content = details('live', phase, false, undefined, entry)
+      expect(text(descendants(content).find(element => element.props.className === 'room-status-value entered')!)).toBe('已进入直播间，暂未播放')
+      expect(text(content)).not.toContain('正在观看')
+    }
+    const connecting = details('live', 'playing', false, undefined, { ...entry, phase: 'entering' })
+    expect(text(connecting)).toContain('Peek · 外部预览')
+    expect(text(connecting)).not.toContain('进房账号')
+    const exited = details('live', 'playing', false)
+    expect(text(exited)).toContain('Peek · 外部预览')
+    expect(text(exited)).not.toContain('已进入直播间')
+    const closed = details('live', 'paused', true, undefined, entry, true)
+    expect(text(closed)).toContain('已开播，未播放')
+    expect(text(closed)).not.toContain('进房账号')
+    expect(board.state.paused['6']).toBe(true)
   })
 })

@@ -48,13 +48,13 @@ describe('提示可读性与侧栏操作说明', () => {
     }
     expect((luminance(foreground) + 0.05) / (luminance(background) + 0.05)).toBeGreaterThan(7)
   })
-  it('刷新保留按钮名称，提示说明只查未开播并且不自动播放，放在侧边快速显示', () => {
+  it('刷新保留按钮名称，提示说明查询所有未正常播放房间且不自动播放，放在侧边快速显示', () => {
     const toolbar = descendants(App() as Element).find(element => element.props.role === 'toolbar' && element.props['aria-label'] === '直播间操作')!
     const refresh = descendants(toolbar).find(element => element.type === IconButton && element.props.label === '刷新直播间')!
     const title = descendants(refresh.props.hint).find(element => element.props.className === 'tooltip-title')!
     const description = descendants(refresh.props.hint).find(element => element.props.className === 'tooltip-description')!
     expect(text(title)).toBe('刷新直播间')
-    expect(text(description)).toBe('检查未开播的直播间是否已开播，并更新列表状态。不会自动播放直播。')
+    expect(text(description)).toBe('更新未在正常播放的直播间开播状态，包括已开播、未开播和待查询的房间。不会自动播放或打断正在播放的直播。')
     expect(refresh.props.hintSide).toBe('right')
     expect(refresh.props.hintDelayDuration).toBe(50)
     expect(refresh.props.hintClassName).toBe('sidebar-action-hint')
@@ -72,6 +72,37 @@ describe('提示可读性与侧栏操作说明', () => {
     expect(rendered.props.delayDuration).toBe(50)
     expect(rendered.props.side).toBe('top')
     expect(rendered.props.children.props['aria-label']).toBe('播放 6')
+  })
+  it('精简发送区只占一行，计数在输入框内部右侧且不拦输入，发送图标保持正方形', () => {
+    const field = /^\.danmaku-send-field \{[^}]+\}/m.exec(css)![0]
+    expect(field).toContain('position: relative')
+    const count = /^\.danmaku-send-count \{[^}]+\}/m.exec(css)![0]
+    for (const rule of ['position: absolute', 'right: 7px', 'top: 50%', 'transform: translateY(-50%)', 'pointer-events: none']) expect(count).toContain(rule)
+    const button = /^\.danmaku-send-row \.danmaku-submit \{[^}]+\}/m.exec(css)![0]
+    expect(button).toContain('width: 30px'); expect(button).toContain('min-width: 30px'); expect(button).toContain('height: 30px')
+    expect(css).not.toMatch(/\.danmaku-send-context|\.danmaku-send-meta|\.danmaku-enter-action/)
+  })
+  it('弹幕输入仅一层主题边框，聚焦不叠加全局光圈或系统原生轮廓，错误色仍优先', () => {
+    const input = /^\.danmaku-send-field input \{[^}]+\}/m.exec(css)![0]
+    expect(input).toContain('appearance: none')
+    expect(input).toContain('border: 1px solid var(--border-strong)')
+    const focus = /^\.danmaku-send-field input:focus, \.danmaku-send-field input:focus-visible \{[^}]+\}/m.exec(css)![0]
+    for (const rule of ['border-color: var(--accent)', 'box-shadow: none', 'outline: none']) expect(focus).toContain(rule)
+    const error = /^\.danmaku-send-field\.has-error input \{[^}]+\}/m.exec(css)![0]
+    expect(error).toContain('border-color: var(--danger)')
+    expect(css.indexOf(error)).toBeGreaterThan(css.indexOf(focus))
+  })
+  it('评论内嵌覆盖在画面右侧，不改变视频尺寸；操作区渐隐不移除占位，并尊重减少动画偏好', () => {
+    const inner = /^\.comment-panel\.is-inside \{[^}]+\}/m.exec(css)![0]
+    for (const rule of ['position: absolute', 'left: auto', 'right: 6px', 'top: 40px', 'bottom: 40px', 'width: clamp(230px, 42%, 280px)', 'max-width: calc(100% - 12px)']) {
+      if (rule === 'position: absolute') expect(/^\.comment-panel \{[^}]+\}/m.exec(css)![0]).toContain(rule)
+      else expect(inner).toContain(rule)
+    }
+    const hidden = /^\.comment-panel\.is-inside\[data-controls-hidden='true'\][^{]+\{[^}]+\}/m.exec(css)![0]
+    for (const rule of ['opacity: 0', 'visibility: hidden', 'pointer-events: none']) expect(hidden).toContain(rule)
+    expect(hidden).not.toMatch(/display:|height:|padding:/)
+    expect(css).toContain('transition: opacity .2s ease, visibility .2s')
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.comment-panel, \.comment-panel\.is-inside \.comment-panel-heading/)
   })
   it('顶栏实际挂载鼠标/键盘来源追踪，覆盖所有按钮及排列菜单，不改按钮点击操作', () => {
     const header = descendants(App() as Element).find(element => element.props.className === 'titlebar')!

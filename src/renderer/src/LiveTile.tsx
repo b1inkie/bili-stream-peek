@@ -7,6 +7,9 @@ import type { RoomTile, StreamInfo } from '../../shared/contracts'
 import { IconButton } from './ui'
 import { QualityControl } from './QualityControl'
 import { VolumeControl } from './VolumeControl'
+import { RoomEntryControl } from './RoomEntryControl'
+import { DanmakuControl } from './DanmakuControl'
+import { AudienceControl } from './AudienceControl'
 import { useBoard } from './store'
 import { roomDisplayName } from '../../shared/room-name'
 import { availableQualityLevels, qualityFeedback } from '../../shared/quality'
@@ -17,16 +20,19 @@ import { queryRoomStatuses } from './room-status'
 import { mergeStreamMediaInfo, readStreamMediaInfo, type StreamMediaInfo } from '../../shared/media-info'
 import { useTileGeometryGesture } from './useTileGeometryGesture'
 import type { GeometryIntent } from '../../shared/collision-layout'
+import { resolveCommentPreferences } from '../../shared/danmaku-preferences'
 
 type Phase = PlaybackPhase
 export function LiveTile({ room, selected, zIndex, onFocus }: { room: RoomTile; selected: boolean; zIndex: number; onFocus: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const update = useBoard(state => state.update)
+  const soloAudio = useBoard(state => state.soloAudio)
   const closeCard = useBoard(state => state.closeCard)
   const pause = useBoard(state => state.pause)
   const paused = useBoard(state => !!state.paused[room.id])
   const controlsOnFocus = useBoard(state => state.controlsOnFocus)
   const avoidOverlap = useBoard(state => state.avoidOverlap)
+  const danmakuStyle = useBoard(state => state.danmakuStyle ?? 'comments')
   const manipulating = useBoard(state => state.geometryGesture?.id === room.id)
   const gesture = useTileGeometryGesture(room.id, onFocus)
   const setLiveStatus = useBoard(state => state.setLiveStatus)
@@ -39,6 +45,7 @@ export function LiveTile({ room, selected, zIndex, onFocus }: { room: RoomTile; 
   const selectedQn = pendingQuality?.qn ?? info?.currentQn
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [surface, setSurface] = useState<HTMLDivElement | null>(null)
 
 
   useEffect(() => {
@@ -159,14 +166,14 @@ export function LiveTile({ room, selected, zIndex, onFocus }: { room: RoomTile; 
     className={`live-tile ${selected ? 'is-selected' : ''} ${paused ? 'is-paused' : ''} ${manipulating || shouldKeepControlsVisible(phase, paused, controlsOnFocus) ? 'controls-always' : ''}`}
     size={{ width: room.width, height: room.height }} position={{ x: room.x, y: room.y }}
     minWidth={MIN_TILE_WIDTH} minHeight={MIN_TILE_HEIGHT} bounds="parent" dragHandleClassName="tile-drag-handle"
-    cancel="button,[role=combobox],input" style={{ zIndex }}
+    cancel="button,[role=combobox],input,.comment-panel" style={{ zIndex }}
     disableDragging={!!avoidOverlap} enableResizing={!avoidOverlap}
     onMouseDown={onFocus} onDragStart={onFocus} onResizeStart={onFocus}
     onDragStop={(_event, position) => update(room.id, { x: position.x, y: position.y })}
     onResizeStop={(_event, _direction, element, _delta, position) => update(room.id, { width: Math.min(4000, element.offsetWidth), height: Math.min(3000, element.offsetHeight), x: Math.max(0, position.x), y: Math.max(0, position.y) })}
     data-room-id={room.id}
   >
-    <div className="video-surface" tabIndex={0} role="group" aria-label={`${roomDisplayName(room)}的直播卡片`} onFocus={onFocus}>
+    <div ref={setSurface} className="video-surface" tabIndex={0} role="group" aria-label={`${roomDisplayName(room)}的直播卡片`} onFocus={onFocus}>
       <header className="tile-heading tile-chrome tile-drag-handle"
         onPointerDown={event => gesture.onPointerDown(event, 'drag')} onPointerMove={gesture.onPointerMove}
         onPointerUp={gesture.onPointerUp} onPointerCancel={gesture.onPointerCancel} onLostPointerCapture={gesture.onLostPointerCapture}>
@@ -182,8 +189,12 @@ export function LiveTile({ room, selected, zIndex, onFocus }: { room: RoomTile; 
         <p>{phase === 'loading' ? '只获取媒体，不加载直播间网页' : phase === 'paused' ? '点击下方播放按钮继续' : error}</p>
       </div>}
     <footer className="tile-controls tile-chrome" aria-label="播放控制">
-      <IconButton label={paused ? `播放 ${room.id}` : `暂停 ${room.id}`} hint={paused ? '播放' : '暂停'} hintDelayDuration={50} onClick={() => pause(room.id, !paused)}>{paused ? <Play size={15} /> : <Pause size={15} />}</IconButton>
-      <VolumeControl roomId={room.id} muted={room.muted} volume={room.volume} onMute={() => update(room.id, { muted: !room.muted })} onVolume={volume => update(room.id, { volume, muted: volume === 0 })} />
+      <IconButton label={paused ? `播放 ${room.id}` : `暂停 ${room.id}`} hint={paused ? '播放' : <><strong className="tooltip-title">暂停播放</strong><span className="tooltip-description">已用账号进入直播间时，暂停只停止视频加载，不会退出直播间。不看画面，也能继续“陪”着你喜欢的主播。</span></>} hintDelayDuration={50} onClick={() => pause(room.id, !paused)}>{paused ? <Play size={15} /> : <Pause size={15} />}</IconButton>
+      <VolumeControl roomId={room.id} muted={room.muted} volume={room.volume} onMute={() => update(room.id, { muted: !room.muted })} onSolo={() => soloAudio(room.id)} onVolume={volume => update(room.id, { volume, muted: volume === 0 })} />
+      <RoomEntryControl roomId={room.id} paused={paused} playbackPhase={phase} />
+      <DanmakuControl roomId={room.id} roomName={roomDisplayName(room)} enabled={room.danmakuEnabled ?? false} paused={paused} surface={surface} onToggle={() => update(room.id, { danmakuEnabled: !room.danmakuEnabled })}
+        style={danmakuStyle} commentPreferences={room.commentPreferences} onCommentPreferences={patch => update(room.id, { commentPreferences: { ...resolveCommentPreferences(room.commentPreferences), ...patch } })} />
+      <AudienceControl roomId={room.id} roomName={roomDisplayName(room)} />
       <span className="control-spacer" />
       <QualityControl roomId={room.id} selectedQn={selectedQn} description={qualityFeedback(actualQuality, paused, pendingQuality?.label)} levels={levels} mediaInfo={mediaInfo?.qn === info?.currentQn ? mediaInfo?.data : undefined} actualLabel={actualQuality} snapshot={paused || phase === 'error'} onChange={qn => update(room.id, { quality: qn })} />
       <IconButton label={`重连 ${room.id}`} hint="重连" hintDelayDuration={50} onClick={() => { pause(room.id, false); setAttempt(value => value + 1) }}><RefreshCw size={14} /></IconButton>

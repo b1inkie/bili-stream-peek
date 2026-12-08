@@ -51,6 +51,19 @@ describe('媒体请求边界', () => {
   })
 })
 describe('布局持久化', () => {
+  it('所有持久化UI设置和卡片外观重开后完整恢复，不把临时凭据或发送草稿写入布局', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'peek-workspace-ui-'))
+    try {
+      const store = new WorkspaceStore(join(directory, 'workspace.json'))
+      const rooms = [{ ...newTile('6', 0, 1000), cardClosed: true, danmakuEnabled: true, muted: false, volume: 0.35, quality: 150, commentPreferences: { pinned: true, placement: 'inside' as const, hideAfter: 60, opacity: 30, fontSize: 20 } }]
+      await store.save({ version: 1, rooms, paused: { '6': true }, controlsOnFocus: false, avoidOverlap: true, arrangementGap: 0, danmakuStyle: 'comments', defaultQuality: 'high', sidebarOpen: false })
+      const restored = await new WorkspaceStore(join(directory, 'workspace.json')).load()
+      expect(restored).toEqual({ version: 1, rooms, paused: { '6': true }, controlsOnFocus: false, avoidOverlap: true, arrangementGap: 0, danmakuStyle: 'comments', defaultQuality: 'high', sidebarOpen: false })
+      expect(workspaceSchema.safeParse({ ...restored, sidebarOpen: 'false' }).success).toBe(false)
+      expect(workspaceSchema.safeParse({ ...restored, defaultQuality: 'unknown' }).success).toBe(false)
+      expect(JSON.stringify(workspaceSchema.parse({ ...restored, cookie: 'not-saved', draft: 'not-saved' }))).not.toContain('not-saved')
+    } finally { await rm(directory, { recursive: true }) }
+  })
   it('串行原子保存，重新打开不变；损坏文件不覆盖', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'peek-unit-'))
     try {

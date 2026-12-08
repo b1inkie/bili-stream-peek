@@ -5,9 +5,30 @@ import { fileURLToPath } from 'node:url'
 import { resolve, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { serviceProcessTree } from './process-tree.mjs'
+import { createRequire } from 'node:module'
+import { expectedServiceProcesses, retainedServiceProcesses } from './process-identity.mjs'
+const require = createRequire(import.meta.url)
+
+/** 只读取身份字段，不读取命令行/环境变量，避免把运行凭据带进记录。 */
+export function processIdentities(pids) {
+  const ids = [...new Set(pids.filter(pid => Number.isInteger(pid) && pid > 0))]
+  if (!ids.length) return []
+  const filter = ids.map(pid => `ProcessId=${pid}`).join(' OR ')
+  const script = `$items=@(Get-CimInstance Win32_Process -Filter '${filter}' | Select-Object ProcessId,Name,ExecutablePath,@{Name='CreatedAt';Expression={$_.CreationDate.ToUniversalTime().Ticks.ToString()}}); ConvertTo-Json -Compress -InputObject $items`
+  const text = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 5000 })
+  const items = JSON.parse(text)
+  if (!Array.isArray(items)) throw new Error('无法核对进程创建时间，保留现场')
+  return items.map(item => ({ pid: item.ProcessId, name: item.Name, executablePath: item.ExecutablePath, createdAt: item.CreatedAt }))
+}
+export function remainingOwnedProcesses(expected) {
+  const live = expected.filter(item => alive(item.pid))
+  if (!live.length) return []
+  const current = processIdentities(live.map(item => item.pid))
+  return retainedServiceProcesses(live, current, new Set(live.filter(item => alive(item.pid)).map(item => item.pid)))
+}
 
 export function descendants(pid) {
-  const script = `$observer=$PID; $items=@(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name); ConvertTo-Json -Compress -InputObject @{observerPid=$observer;items=$items}`
+  const script = `$observer=$PID; $items=@(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,@{Name='CreatedAt';Expression={$_.CreationDate.ToUniversalTime().Ticks.ToString()}}); ConvertTo-Json -Compress -InputObject @{observerPid=$observer;items=$items}`
   const text = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 3000 })
   const snapshot = JSON.parse(text)
   return serviceProcessTree(snapshot.items, pid, snapshot.observerPid)
@@ -92,13 +113,18 @@ export function call(pipe, token, command, timeout = 2500) {
 function verify(state, expected) {
   if (state.root !== root || state.service !== expected.service || state.name !== expected.name || state.port !== expected.port || (expected.instance && state.instance !== expected.instance)) throw new Error('实例身份或端口不匹配；未停止任何进程')
 }
+export function expectedProcessesForState(state) {
+  return expectedServiceProcesses(state, process.execPath, require('electron'))
+}
 export async function stopOwned(paths, expected) {
   const state = await json(paths.state)
   if (!state) return { stopped: false }
   verify(state, expected)
-  if (!alive(state.pid)) {
-    const remaining = [...(state.resources || []), { pid: state.workerPid }, { pid: state.mainPid }].filter(item => item.pid && alive(item.pid))
-    if (remaining.length) throw new Error(`入口已退出，但资源仍存活：${JSON.stringify(remaining)}；保留现场，不启动新实例`)
+  const expectedProcesses = expectedProcessesForState(state)
+  const entry = expectedProcesses.find(item => item.pid === state.pid)
+  if (!remainingOwnedProcesses([entry]).length) {
+    const remaining = remainingOwnedProcesses(expectedProcesses.filter(item => item.pid !== state.pid))
+    if (remaining.length) throw new Error(`入口已退出，但原资源仍存活或身份无法确认：${JSON.stringify(remaining.map(({ pid, name }) => ({ pid, name })))}；保留现场，不启动新实例`)
     if ((await json(paths.state))?.runId === state.runId) await rm(paths.state)
     return { stopped: false }
   }
@@ -109,11 +135,11 @@ export async function stopOwned(paths, expected) {
   await call(state.pipe, state.token, 'stop')
   const deadline = Date.now() + 4000
   while (Date.now() < deadline) {
-    if (!tree.some(item => alive(item.pid))) {
+    if (!remainingOwnedProcesses(tree).length) {
       if ((await json(paths.state))?.runId === state.runId) await rm(paths.state)
       return { stopped: true }
     }
     await delay(80)
   }
-  throw new Error(`原实例进程树未确认退出：${JSON.stringify(tree.filter(item => alive(item.pid)))}；未强杀，也不继续启动`)
+  throw new Error(`原实例进程树未确认退出：${JSON.stringify(remainingOwnedProcesses(tree).map(({ pid, name }) => ({ pid, name })))}；未强杀，也不继续启动`)
 }

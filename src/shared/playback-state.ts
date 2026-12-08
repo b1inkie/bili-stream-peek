@@ -7,7 +7,7 @@ export function shouldKeepControlsVisible(phase: PlaybackPhase, paused: boolean,
   return paused || phase !== 'playing' || !controlsOnFocus
 }
 
-/** 只恢复已有房间；缺少明确播放意图时保持暂停，不能因旧布局自动拉流。 */
-export function restorePauseState(rooms: RoomTile[], saved?: Record<string, boolean>, current?: Record<string, boolean>): Record<string, boolean> {
-  return Object.fromEntries(rooms.map(room => [room.id, room.cardClosed ? true : current?.[room.id] ?? saved?.[room.id] ?? true]))
+/** 冷启动或整页刷新只恢复房间，不恢复播放；旧磁盘/sessionStorage中的false也不能触发取流。 */
+export function restorePauseState(rooms: RoomTile[]): Record<string, boolean> {
+  return Object.fromEntries(rooms.map(room => [room.id, true]))
 }

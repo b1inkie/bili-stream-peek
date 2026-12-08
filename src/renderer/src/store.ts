@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { create } from 'zustand'
-import type { Quality, RoomTile } from '../../shared/contracts'
+import { qualityPreferenceSchema, type Quality, type QualityPreference, type RoomTile } from '../../shared/contracts'
 import { addTile, arrangeTiles } from '../../shared/layout'
 import type { RoomLiveStatus } from '../../shared/live-status'
 import { reorderRooms, type DropEdge } from '../../shared/room-order'
@@ -8,6 +8,7 @@ import { defaultShortcuts, resolveShortcutSettings, shortcutBindingSchema, short
 import { applyLayoutGeometry, normalizeLayout, placeAddedTile, resizePushDirection, solveCollision, type CanvasBounds, type Geometry, type GeometryIntent, type PushDirection } from '../../shared/collision-layout'
 import { arrangementGapSchema, type ArrangementGap } from '../../shared/arrangement'
 import { normalizeVisibleLayout, visibleCards } from '../../shared/card-visibility'
+import { danmakuStyleSchema, type DanmakuStyle } from '../../shared/danmaku-preferences'
 
 export interface PlaybackStatus { phase: 'loading' | 'playing' | 'paused' | 'error'; quality?: string; error?: string }
 interface BoardState {
@@ -24,6 +25,12 @@ interface BoardState {
   setControlsOnFocus: (value: boolean) => void
   avoidOverlap: boolean
   arrangementGap: ArrangementGap
+  danmakuStyle: DanmakuStyle
+  setDanmakuStyle: (value: DanmakuStyle) => void
+  defaultQuality: QualityPreference
+  setDefaultQuality: (value: QualityPreference) => void
+  sidebarOpen: boolean
+  setSidebarOpen: (value: boolean) => void
   viewport: CanvasBounds
   geometryGesture: { id: string; intent: GeometryIntent; snapshot: RoomTile[]; bounds: CanvasBounds; gap: ArrangementGap; pushDirection?: PushDirection } | null
   geometryPreview: RoomTile[] | null
@@ -37,6 +44,7 @@ interface BoardState {
   setShortcut: (id: keyof ShortcutSettings, binding: ShortcutBinding) => void
   add: (id: string, width: number, quality: Quality) => void
   update: (id: string, patch: Partial<RoomTile>) => void
+  soloAudio: (id: string) => void
   remove: (id: string) => void
   closeCard: (id: string) => void
   openCard: (id: string) => void
@@ -50,6 +58,10 @@ export const useBoard = create<BoardState>((set) => ({
   rooms: [], paused: {}, playback: {}, liveStatuses: {}, checkingStatus: {}, loaded: false, controlsOnFocus: true,
   shortcuts: defaultShortcuts(),
   avoidOverlap: false, arrangementGap: 8, viewport: { width: 1200, height: 620 }, geometryGesture: null, geometryPreview: null,
+  danmakuStyle: 'comments',
+  setDanmakuStyle: value => set({ danmakuStyle: danmakuStyleSchema.parse(value) }),
+  defaultQuality: 'preview', setDefaultQuality: value => set({ defaultQuality: qualityPreferenceSchema.parse(value) }),
+  sidebarOpen: true, setSidebarOpen: sidebarOpen => set({ sidebarOpen }),
   setAvoidOverlap: avoidOverlap => set(state => ({
     avoidOverlap, geometryGesture: null, geometryPreview: null,
     ...(avoidOverlap ? { rooms: normalizeVisibleLayout(state.rooms, state.viewport, state.arrangementGap).rooms } : {})
@@ -131,6 +143,14 @@ export const useBoard = create<BoardState>((set) => ({
     const result = solveCollision(normalized.rooms, id, active, normalized.bounds, intent, state.arrangementGap)
     return { rooms: applyLayoutGeometry(rooms, result.rooms), geometryGesture: null, geometryPreview: null }
   }),
+  soloAudio: id => set(state => {
+    if (!state.rooms.some(room => room.id === id && !room.cardClosed)) return state
+    const rooms = state.rooms.map(room => {
+      const muted = room.id !== id
+      return room.muted === muted ? room : { ...room, muted }
+    })
+    return rooms.every((room, index) => room === state.rooms[index]) ? state : { rooms }
+  }),
   closeCard: id => set(state => {
     const room = state.rooms.find(room => room.id === id)
     if (!room || room.cardClosed) return state
@@ -177,10 +197,10 @@ export const useBoard = create<BoardState>((set) => ({
 
 // 修改 store 模块时沿用当前用户状态，不让热更新重新创建未暂停的房间。
 if (import.meta.hot) {
-  const previous = import.meta.hot.data.board as Pick<BoardState, 'rooms' | 'paused' | 'playback' | 'loaded' | 'controlsOnFocus' | 'liveStatuses' | 'checkingStatus' | 'shortcuts' | 'avoidOverlap' | 'viewport' | 'arrangementGap'> | undefined
-  if (previous) useBoard.setState({ ...previous, avoidOverlap: previous.avoidOverlap ?? false, arrangementGap: previous.arrangementGap ?? 8, shortcuts: resolveShortcutSettings(previous.shortcuts) })
+  const previous = import.meta.hot.data.board as Pick<BoardState, 'rooms' | 'paused' | 'playback' | 'loaded' | 'controlsOnFocus' | 'liveStatuses' | 'checkingStatus' | 'shortcuts' | 'avoidOverlap' | 'viewport' | 'arrangementGap' | 'danmakuStyle' | 'defaultQuality' | 'sidebarOpen'> | undefined
+  if (previous) useBoard.setState({ ...previous, avoidOverlap: previous.avoidOverlap ?? false, arrangementGap: previous.arrangementGap ?? 8, shortcuts: resolveShortcutSettings(previous.shortcuts), danmakuStyle: previous.danmakuStyle ?? 'comments', defaultQuality: previous.defaultQuality ?? 'preview', sidebarOpen: previous.sidebarOpen ?? true })
   import.meta.hot.dispose(data => {
-    const { rooms, paused, playback, loaded, controlsOnFocus, liveStatuses, checkingStatus, shortcuts, avoidOverlap, viewport, arrangementGap } = useBoard.getState()
-    data.board = { rooms, paused, playback, loaded, controlsOnFocus, liveStatuses, checkingStatus, shortcuts, avoidOverlap, viewport, arrangementGap }
+    const { rooms, paused, playback, loaded, controlsOnFocus, liveStatuses, checkingStatus, shortcuts, avoidOverlap, viewport, arrangementGap, danmakuStyle, defaultQuality, sidebarOpen } = useBoard.getState()
+    data.board = { rooms, paused, playback, loaded, controlsOnFocus, liveStatuses, checkingStatus, shortcuts, avoidOverlap, viewport, arrangementGap, danmakuStyle, defaultQuality, sidebarOpen }
   })
 }

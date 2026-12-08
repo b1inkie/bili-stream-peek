@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, LoaderCircle, Plus, RefreshCw, ShieldCheck, Trash2, UserRound, X } from 'lucide-react'
 import type { AccountList, AccountState, LoginProgress, LoginTicket } from '../../shared/accounts'
-import { Button, Hint, IconButton } from './ui'
+import { Button, Hint, IconButton, ToggleSwitch } from './ui'
 
 export const accountStateLabel: Record<AccountState, string> = { saved: '已保存', valid: '登录有效', expired: '登录失效', unknown: '待验证' }
 export function AccountsPanel() {
@@ -111,6 +111,18 @@ export function AccountsPanel() {
     finally { if (mounted.current) setBusy('') }
   }
 
+  const changeAutoEntry = async (value: boolean) => {
+    if (busy || !list) return
+    setBusy('auto-entry'); setError(''); setNotice('')
+    try {
+      if (typeof window.peek.accounts.setAutoEnterDefault !== 'function') { setError('桌面账号接口尚未更新，请通过 Portkeeper 重启此实例'); return }
+      const result = await window.peek.accounts.setAutoEnterDefault(value)
+      if (!mounted.current) return
+      if (result.ok) setList(result.data)
+      else setError(result.error)
+    } catch { if (mounted.current) setError('进房设置保存失败，请重试') }
+    finally { if (mounted.current) setBusy('') }
+  }
   return <div className="accounts-panel">
     <div className="accounts-toolbar"><span>{list ? `${list.accounts.length} 个账号` : '本机账号'}</span><Button variant="primary" disabled={!list?.secureStorage || !!busy} onClick={() => { void start() }}><Plus size={15} />添加账号</Button></div>
     {loading && <div className="accounts-loading"><LoaderCircle size={18} className="spin" />读取账号…</div>}
@@ -138,6 +150,7 @@ export function AccountsPanel() {
       </div>
       {removeId === account.id && <div className="account-remove-confirm"><span>从本机移除这个账号？</span><Button disabled={!!busy} onClick={() => setRemoveId(null)}>取消</Button><Button variant="danger" disabled={!!busy} onClick={() => { void action(account.id, 'remove') }}>移除</Button></div>}
     </div>)}</div>
-    <div className="account-storage-note"><ShieldCheck size={15} /><span>登录加密保存在本机。默认账号只为后续工具预留，当前 Peek 仍匿名，不会自动进房。平台会话失效时需重新扫码。</span></div>
+    {list && <div className="account-entry-preference"><div><strong>进入时自动使用默认账号</strong><p>关闭时，多个可用账号需选择；只有一个时直接使用。开启后仅在点击进房时使用默认账号，不会自动进房。</p></div><ToggleSwitch label="进入直播间时不询问，自动使用默认账号" checked={list.autoEnterDefault ?? false} disabled={!!busy} onCheckedChange={value => { void changeAutoEntry(value) }} /></div>}
+    <div className="account-storage-note"><ShieldCheck size={15} /><span>登录加密保存在本机。Peek 视频取流仍匿名；只有点击卡片进房按钮才建立账号在线会话。平台会话失效时需重新扫码。</span></div>
   </div>
 }

@@ -19,16 +19,22 @@ describe('不可播放时常显控件', () => {
   })
 })
 describe('暂停意图恢复', () => {
-  it('保存每路暂停状态，恢复时不把暂停改为播放', () => {
-    const saved = workspaceSchema.parse({ version: 1, rooms, paused: { '6': true, '7': false } })
-    expect(restorePauseState(saved.rooms, saved.paused)).toEqual({ '6': true, '7': false })
+  it('启动时所有房间均暂停，即使上次保存为播放；不更改房间、声音或弹幕设置', () => {
+    const saved = workspaceSchema.parse({ version: 1, rooms: [{ ...rooms[0], muted: false, danmakuEnabled: true }, { ...rooms[1], cardClosed: true }], paused: { '6': false, '7': false } })
+    const before = JSON.stringify(saved)
+    expect(restorePauseState(saved.rooms)).toEqual({ '6': true, '7': true })
+    expect(JSON.stringify(saved)).toBe(before)
   })
-  it('旧布局缺少意图时安全暂停，忽略已移除的房间', () => {
+  it('旧布局缺少播放记录时同样暂停，只包含仍在列表的房间', () => {
     expect(restorePauseState(rooms)).toEqual({ '6': true, '7': true })
-    expect(restorePauseState(rooms, { '6': true, '99': false })).toEqual({ '6': true, '7': true })
+    expect(restorePauseState([])).toEqual({})
   })
-  it('页面刷新前的最新意图优先于磁盘快照，保留显式 false', () => {
-    expect(restorePauseState(rooms, { '6': false, '7': true }, { '6': true, '7': false })).toEqual({ '6': true, '7': false })
+  it('每次整页刷新重新构造的暂停映射不采纳上一次运行的播放意图', () => {
+    const beforeRefresh = restorePauseState(rooms)
+    beforeRefresh['6'] = false
+    const afterRefresh = restorePauseState(rooms)
+    expect(afterRefresh).toEqual({ '6': true, '7': true })
+    expect(beforeRefresh).toEqual({ '6': false, '7': true })
   })
   it('普通界面更新与自动排列不改变暂停，显式播放才解除暂停', () => {
     useBoard.setState({ rooms, paused: {}, playback: {}, loaded: true })

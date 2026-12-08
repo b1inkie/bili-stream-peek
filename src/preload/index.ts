@@ -9,8 +9,22 @@ const api: PeekAPI = {
     cancelLogin: id => ipcRenderer.invoke('accounts:login-cancel', id),
     select: id => ipcRenderer.invoke('accounts:select', id),
     remove: id => ipcRenderer.invoke('accounts:remove', id),
-    validate: id => ipcRenderer.invoke('accounts:validate', id)
+    validate: id => ipcRenderer.invoke('accounts:validate', id),
+    setAutoEnterDefault: value => ipcRenderer.invoke('accounts:auto-enter-default', value)
   },
+  roomEntry: {
+    list: () => ipcRenderer.invoke('room-entry:list'),
+    enter: (roomId, accountId) => ipcRenderer.invoke('room-entry:enter', { roomId, accountId }),
+    leave: roomId => ipcRenderer.invoke('room-entry:leave', roomId)
+  },
+  danmaku: {
+    start: roomId => ipcRenderer.invoke('danmaku:start', roomId),
+    read: (subscription, after) => ipcRenderer.invoke('danmaku:read', { subscription, after }),
+    stop: subscription => ipcRenderer.invoke('danmaku:stop', subscription),
+    history: (roomId, before) => ipcRenderer.invoke('danmaku:history', { roomId, before })
+  },
+  danmakuSend: { send: input => ipcRenderer.invoke('danmaku:send', input) },
+  audience: { list: roomId => ipcRenderer.invoke('audience:list', roomId) },
   loadWorkspace: () => ipcRenderer.invoke('workspace:load'),
   saveWorkspace: workspace => ipcRenderer.invoke('workspace:save', workspace),
   lookupRoom: input => ipcRenderer.invoke('room:lookup', input),

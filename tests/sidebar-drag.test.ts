@@ -14,6 +14,7 @@ vi.mock('react', async importOriginal => ({
 }))
 vi.mock('react-dom', () => ({ createPortal: (children: unknown) => children }))
 vi.mock('../src/renderer/src/store', () => ({ useBoard: Object.assign((selector: (state: any) => unknown) => selector(board.state), { getState: () => board.state }) }))
+vi.mock('../src/renderer/src/room-entry-state', () => ({ useRoomEntries: (selector: (state: unknown) => unknown) => selector({ entries: {} }), observeRoomEntries: () => () => {} }))
 import { SidebarRoomList } from '../src/renderer/src/SidebarRoomList'
 
 type Element = ReactElement<any>
