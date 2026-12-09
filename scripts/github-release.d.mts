@@ -13,5 +13,5 @@ export declare function githubRequest(path: string, token: string, options?: obj
 export declare function digestFile(path: string, algorithm: string): Promise<string>
 export declare function loadRelease(version: string, arch?: string): Promise<{ envelope: ReleaseEnvelope; manifest: ReleaseManifest; file: ReleaseFile; installer: string; sha256: string }>
 export declare function checkSource(version?: string): string
-export declare function verifyRemoteAsset(asset: GitHubAsset | undefined, file: ReleaseFile, sha256: string): void
+export declare function verifyRemoteAsset(asset: GitHubAsset | undefined, file: ReleaseFile, sha256: string, draft?: boolean): void
 export declare function releaseBody(manifest: Pick<ReleaseManifest, 'notes' | 'files'>): string

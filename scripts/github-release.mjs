@@ -93,9 +93,14 @@ export function checkSource(version) {
   if (head !== remote) throw new Error('请先把本次源代码推送到 GitHub main；Release 必须绑定已推送的提交')
   return head
 }
-export function verifyRemoteAsset(asset, file, sha256) {
+export function verifyRemoteAsset(asset, file, sha256, draft = false) {
+  const temporaryPrefix = `${REPOSITORY_URL}/releases/download/untagged-`
+  const draftURL = draft && typeof asset?.browser_download_url === 'string'
+    && asset.browser_download_url.startsWith(temporaryPrefix)
+    && /^[a-f0-9]+\/[A-Za-z0-9._-]+$/.test(asset.browser_download_url.slice(temporaryPrefix.length))
+    && asset.browser_download_url.endsWith(`/${file.name}`)
   if (!asset || asset.name !== file.name || asset.size !== file.size || asset.state !== 'uploaded'
-    || asset.browser_download_url !== file.url || asset.digest !== `sha256:${sha256}`) throw new Error('GitHub 附件与本地签名安装包不一致；拒绝覆盖已发布附件')
+    || (!draftURL && asset.browser_download_url !== file.url) || asset.digest !== `sha256:${sha256}`) throw new Error('GitHub 附件与本地签名安装包不一致；拒绝覆盖已发布附件')
 }
 export function releaseBody(manifest) {
   const file = manifest.files[0]

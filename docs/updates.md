@@ -72,7 +72,7 @@ npm run release:publish -- 0.1.2
 
 1. 验证本地签名及安装包 hash。
 2. 创建 draft Release，上传完整安装包。
-3. 核对 GitHub 附件的名称、大小、state、URL 和 sha256，再公开 Release。
+3. 核对 GitHub 附件名称、大小、state 和 sha256；草稿阶段只兼容本仓库 `untagged-…` 临时 URL，公开后再次严格核对签名绑定的正式 URL。
 4. 无凭据匿名下载公开附件，核对完整包大小与 sha512。
 5. 通过 GitHub Contents API 更新 `main/updates/stable.json`，只提交该文件，不触碰本地暂存区。
 6. 匿名读取 raw 清单（不可达时读取固定 GitHub API 备用入口），与本地签名信封逐字节比对。

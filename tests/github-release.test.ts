@@ -16,6 +16,16 @@ describe('GitHub 发布安全检查', () => {
     }
     expect(() => verifyRemoteAsset(undefined, file, sha256)).toThrow()
   })
+  it('草稿允许本仓库临时 untagged 地址，公开后必须恢复签名绑定的正式 URL', () => {
+    const draftAsset = { ...asset, browser_download_url: file.url.replace('v0.1.2', 'untagged-f593bb444f9b41005695') }
+    expect(() => verifyRemoteAsset(draftAsset, file, sha256, true)).not.toThrow()
+    expect(() => verifyRemoteAsset(draftAsset, file, sha256)).toThrow()
+    for (const url of [draftAsset.browser_download_url.replace('bili-stream-peek/', 'other/'),
+      `${draftAsset.browser_download_url}?token=bad`, draftAsset.browser_download_url.replace('x64.exe', 'arm64.exe')]) {
+      expect(() => verifyRemoteAsset({ ...draftAsset, browser_download_url: url }, file, sha256, true)).toThrow()
+    }
+    expect(() => verifyRemoteAsset({ ...draftAsset, digest: 'sha256:wrong' }, file, sha256, true)).toThrow()
+  })
   it('发布说明只提供 GitHub 完整 exe、清单和整包摘要', () => {
     const body = releaseBody({ notes: '修复更新', files: [file] })
     expect(body).toContain(file.url)
