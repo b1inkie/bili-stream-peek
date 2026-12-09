@@ -1,9 +1,12 @@
 import { createPublicKey, verify } from 'node:crypto'
 import { z } from 'zod'
 
-export const UPDATE_REPOSITORY = 'https://gitee.com/b1inkie/bili-stream-peek-releases'
-export const UPDATE_MANIFEST_URL = `${UPDATE_REPOSITORY}/raw/main/updates/stable.json`
-/** Gitee 社区版单附件上限 100MiB；分段留出余量，整包上限为 8 段。 */
+export const UPDATE_REPOSITORY = 'https://github.com/b1inkie/bili-stream-peek'
+/** 清单直接读取仓库 main 分支的 updates/stable.json（GitHub raw，公开无需登录）。 */
+export const UPDATE_MANIFEST_URL = 'https://raw.githubusercontent.com/b1inkie/bili-stream-peek/main/updates/stable.json'
+/** raw 域名不可达时，匿名请求 GitHub API 中的同一路径原文；仍验证同一签名。 */
+export const UPDATE_MANIFEST_API_URL = 'https://api.github.com/repos/b1inkie/bili-stream-peek/contents/updates/stable.json?ref=main'
+/** GitHub Release 使用完整安装包；沿用 760MiB 的本地安全上限。 */
 export const MAX_PART_BYTES = 95 * 1024 * 1024
 export const MAX_INSTALLER_BYTES = 8 * MAX_PART_BYTES
 const versionSchema = z.string().regex(/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/)
@@ -15,7 +18,7 @@ export const releaseSchema = z.object({
   files: z.array(z.object({
     platform: z.literal('win32'), arch: z.enum(['x64', 'arm64']), name: nameSchema,
     size: z.number().int().min(1024).max(MAX_INSTALLER_BYTES), sha512: z.string().regex(/^[A-Za-z0-9+/]{86}==$/),
-    /** 单段安装包使用 url；超过单附件上限时用按顺序拼接的 parts。 */
+    /** 发布使用完整包 url；parts 仅兼容既有签名清单格式。 */
     url: z.string().max(2048).optional(), parts: z.array(partSchema).min(1).max(8).optional()
   }).strict()).min(1).max(2)
 }).strict().superRefine((manifest, context) => {
@@ -30,10 +33,10 @@ export const releaseSchema = z.object({
       for (const [index, part] of file.parts.entries()) {
         total += part.size
         const basename = (() => { try { return decodeURIComponent(new URL(part.url).pathname.split('/').at(-1) ?? '') } catch { return '' } })()
-        if (!allowedAssetURL(part.url) || basename !== `${file.name}.part${index + 1}`) context.addIssue({ code: 'custom', message: '更新分段无效' })
+        if (!allowedAssetURL(part.url) || part.url !== `${UPDATE_REPOSITORY}/releases/download/v${manifest.version}/${file.name}.part${index + 1}` || basename !== `${file.name}.part${index + 1}`) context.addIssue({ code: 'custom', message: '更新分段无效' })
       }
       if (total !== file.size) context.addIssue({ code: 'custom', message: '更新分段总大小不符' })
-    } else if (!file.url || !allowedAssetURL(file.url) || file.size > MAX_PART_BYTES) {
+    } else if (!file.url || !allowedAssetURL(file.url) || file.url !== `${UPDATE_REPOSITORY}/releases/download/v${manifest.version}/${file.name}`) {
       context.addIssue({ code: 'custom', message: '更新文件无效' })
     }
   }
@@ -51,21 +54,24 @@ export function allowedAssetURL(input: string): boolean {
   try {
     const url = new URL(input)
     if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash || url.search) return false
-    if (url.hostname !== 'gitee.com') return false
-    return /^\/b1inkie\/bili-stream-peek-releases\/(?:releases\/download\/[^/]+\/[^/]+|attach_files\/\d+\/download(?:\/[^/]+)?)$/.test(url.pathname)
-      || /^\/attachments\/download\/\d+\/[^/]+$/.test(url.pathname)
+    // 只接受本仓库 GitHub Release 附件地址。
+    return url.hostname === 'github.com' && /^\/b1inkie\/bili-stream-peek\/releases\/download\/v[0-9.]+\/[A-Za-z0-9._-]+$/.test(url.pathname)
   } catch { return false }
 }
-/** 只允许 Gitee 域名之间的受控跳转（raw 会 302 到 raw.giteeusercontent.com），仍不带 Cookie。 */
+/** 允许 GitHub 清单/附件及其 CDN 之间的受控跳转，仍不带 Cookie。 */
 export function trustedUpdateHost(hostname: string): boolean {
-  return hostname === 'gitee.com' || hostname.endsWith('.gitee.com') || hostname === 'giteeusercontent.com' || hostname.endsWith('.giteeusercontent.com')
+  return ['github.com', 'api.github.com', 'raw.githubusercontent.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'].includes(hostname)
 }
 export async function publicUpdateResponse(url: string, signal: AbortSignal, request: typeof fetch = fetch): Promise<Response> {
+  if (url !== UPDATE_MANIFEST_URL && url !== UPDATE_MANIFEST_API_URL && !allowedAssetURL(url)) throw new UpdateFailure('更新地址不受信任')
   let current = url
   for (let hop = 0; hop <= 3; hop++) {
     const target = new URL(current)
-    if (target.protocol !== 'https:' || !trustedUpdateHost(target.hostname) || target.username || target.password || target.port) throw new UpdateFailure('更新地址不受信任')
-    const response = await request(current, { method: 'GET', credentials: 'omit', redirect: 'manual', headers: { Accept: 'application/json, application/octet-stream;q=0.9', 'User-Agent': 'Bili-Stream-Peek-Updater' }, signal })
+    if (target.protocol !== 'https:' || !trustedUpdateHost(target.hostname) || target.username || target.password || target.port || target.hash
+      || (target.hostname === 'github.com' && !allowedAssetURL(current))
+      || (target.hostname === 'raw.githubusercontent.com' && current !== UPDATE_MANIFEST_URL)
+      || (target.hostname === 'api.github.com' && current !== UPDATE_MANIFEST_API_URL)) throw new UpdateFailure('更新地址不受信任')
+    const response = await request(current, { method: 'GET', credentials: 'omit', redirect: 'manual', headers: { Accept: target.hostname === 'api.github.com' ? 'application/vnd.github.raw+json' : 'application/json, application/octet-stream;q=0.9', 'User-Agent': 'Bili-Stream-Peek-Updater' }, signal })
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location')
       await response.body?.cancel()
@@ -75,7 +81,7 @@ export async function publicUpdateResponse(url: string, signal: AbortSignal, req
     }
     if (!response.ok) {
       await response.body?.cancel()
-      throw new UpdateFailure(response.status === 404 ? 'Gitee 尚未发布可用的更新清单或附件' : '无法读取 Gitee 更新源，请稍后重试')
+      throw new UpdateFailure(response.status === 404 ? '更新清单或安装包尚未发布' : '无法读取 GitHub 更新源，请检查网络后重试')
     }
     return response
   }
@@ -95,6 +101,18 @@ export async function boundedJSON(response: Response, maximum = 64000): Promise<
     return JSON.parse(Buffer.concat(chunks).toString('utf8'))
   } catch (error) { if (error instanceof UpdateFailure) throw error; throw new UpdateFailure('更新源未返回有效清单，请检查是否需要登录或验证') }
   finally { reader.releaseLock() }
+}
+/** 只对读取失败尝试 GitHub 自身备用入口；签名校验在读取之后，失败不切源绕过。 */
+export async function readReleaseEnvelope(signal: AbortSignal, request: typeof fetch = fetch): Promise<unknown> {
+  for (const [index, url] of [UPDATE_MANIFEST_URL, UPDATE_MANIFEST_API_URL].entries()) {
+    signal.throwIfAborted()
+    try {
+      return await boundedJSON(await publicUpdateResponse(url, AbortSignal.any([signal, AbortSignal.timeout(10000)]), request))
+    } catch (error) {
+      if (signal.aborted || index === 1) throw error
+    }
+  }
+  throw new UpdateFailure('无法读取 GitHub 更新清单')
 }
 export function verifyReleaseEnvelope(input: unknown, publicKey: string): ReleaseManifest {
   try {

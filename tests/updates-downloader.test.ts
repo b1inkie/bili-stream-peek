@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { downloadInstaller, verifyInstaller } from '../src/main/updates/downloader'
 import type { UpdateAsset } from '../src/main/updates/manifest'
 
-const base = 'https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.2.0'
+const base = 'https://github.com/b1inkie/bili-stream-peek/releases/download/v0.2.0'
 const name = 'Bili-Stream-Peek-Setup-0.2.0-x64.exe'
 const first = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(2048, 7)])
 const second = Buffer.alloc(1024, 9)
@@ -60,6 +60,22 @@ describe('分段下载与完整校验', () => {
       await expect(downloadInstaller(evil, join(directory, 'evil.exe'), new AbortController().signal, () => {}, request)).rejects.toThrow('不受信任')
       expect(request).not.toHaveBeenCalled()
       await expect(downloadInstaller({ ...partsAsset, size: 1 }, join(directory, 'bad.exe'), new AbortController().signal, () => {})).rejects.toThrow('分段清单无效')
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+  it('GitHub 完整附件通过官方 CDN 302 下载，保留匿名请求与整包校验', async () => {
+    const directory = await workspace()
+    try {
+      const target = join(directory, name)
+      const single: UpdateAsset = { platform: 'win32', arch: 'x64', name, size: whole.length, sha512, url: `${base}/${name}` }
+      const cdn = 'https://release-assets.githubusercontent.com/github-production-release-asset/123?sig=test'
+      const request = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => String(url) === single.url
+        ? new Response(null, { status: 302, headers: { location: cdn } })
+        : new Response(whole, { headers: { 'content-length': String(whole.length) } }))
+      await downloadInstaller(single, target, new AbortController().signal, () => {}, request)
+      expect(request).toHaveBeenCalledTimes(2)
+      expect(String(request.mock.calls[1][0])).toBe(cdn)
+      for (const [, init] of request.mock.calls) expect(init).toMatchObject({ credentials: 'omit', redirect: 'manual' })
+      expect((await readFile(target)).equals(whole)).toBe(true)
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
   it('下载内容与签名清单不一致时拒绝（篡改或平台返回错误页）', async () => {

@@ -21,7 +21,7 @@ class SignedNsisUpdater extends NsisUpdater {
   private asset?: UpdateAsset
   private signal?: AbortSignal
   private report?: (received: number, total: number) => void
-  constructor() {
+  constructor(private request: typeof fetch) {
     super()
     this.logger = null
     this.autoDownload = false; this.autoInstallOnAppQuit = false; this.autoRunAppAfterInstall = true
@@ -48,12 +48,12 @@ class SignedNsisUpdater extends NsisUpdater {
     const asset = this.asset, signal = this.signal, report = this.report
     if (!asset || !signal || !report) throw new Error('没有已验证的更新版本')
     return this.executeDownload({ fileExtension: 'exe', fileInfo: { url: new URL(assetParts(asset)[0].url), info: { url: asset.name, sha512: asset.sha512, size: asset.size } }, downloadUpdateOptions: options,
-      task: async path => { await downloadInstaller(asset, path, signal, report) } })
+      task: async path => { await downloadInstaller(asset, path, signal, report, this.request) } })
   }
   launch(): boolean { return this.install(false, true) }
 }
 /** 仅在已安装Windows正式版且签名配置有效时创建，不在开发模式实例化。 */
-export function createUpdateEngine(): UpdateEngine {
-  const updater = new SignedNsisUpdater()
+export function createUpdateEngine(request: typeof fetch = fetch): UpdateEngine {
+  const updater = new SignedNsisUpdater(request)
   return { download: (manifest, asset, signal, progress) => updater.downloadSigned(manifest, asset, signal, progress), verify: verifyInstaller, install: () => updater.launch() }
 }

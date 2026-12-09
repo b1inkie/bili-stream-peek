@@ -1,6 +1,6 @@
 {
   "name": "bili-stream-peek",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "description": "不登录、不加载直播间网页的多直播画布",
   "main": "./out/main/index.js",
@@ -16,6 +16,8 @@
     "test": "vitest run",
     "build": "npm run typecheck && electron-vite build",
     "pack:dir": "npm run build && electron-builder --win --dir",
+    "release:prepare": "node scripts/release-pipeline.mjs prepare",
+    "release:publish": "node scripts/release-pipeline.mjs publish",
     "test:e2e": "node .dev-services/run-check.mjs"
   },
   "dependencies": {
@@ -73,8 +75,10 @@
     ],
     "publish": [
       {
-        "provider": "generic",
-        "url": "https://gitee.com/b1inkie/bili-stream-peek-releases/raw/main/updates/"
+        "provider": "github",
+        "owner": "b1inkie",
+        "repo": "bili-stream-peek",
+        "releaseType": "release"
       }
     ],
     "win": {

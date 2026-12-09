@@ -138,10 +138,14 @@ if (single) app.whenReady().then(async () => {
   roomEntry = new RoomEntryService(accounts, new BilibiliRoomEntryProvider())
   danmaku = new DanmakuService(new BilibiliGuestDanmakuProvider(), Date.now, roomEntry, new FileDanmakuHistoryStore(join(app.getPath('userData'), 'danmaku-history')))
   const updateConfiguration = await readUpdateConfiguration(process.resourcesPath)
+  // 独立内存 Session 使用系统代理配置，不接入浏览器/账号 Cookie 或持久缓存。
+  const updateNetwork = session.fromPartition('bili-updates', { cache: false })
+  const updateRequest: typeof fetch = (input, init) => updateNetwork.fetch(String(input), { ...init, bypassCustomProtocolHandlers: true })
   updates = new UpdateService({
     version: app.getVersion(), platform: process.platform, arch: process.arch,
     packaged: app.isPackaged, installed: updateConfiguration.installed, publicKey: updateConfiguration.publicKey,
-    engine: () => createUpdateEngine(),
+    request: updateRequest,
+    engine: () => createUpdateEngine(updateRequest),
     prepareInstall: async () => { await Promise.all([store.flush(), accounts.flush(), danmaku.flush()]) },
     quit: () => app.quit(),
     onChange: state => { if (window && !window.isDestroyed()) window.webContents.send('updates:changed', state) },

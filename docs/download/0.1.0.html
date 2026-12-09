@@ -31,59 +31,12 @@
 </head>
 <body>
 <main>
-  <h1>下载 Bili Stream Peek 0.1.0</h1>
-  <p class="sub">安装包约 109 MB，因 Gitee 单附件上限拆为两个分片。此页会自动开始下载；若浏览器拦截，请点下方链接。</p>
-
-  <div class="status" id="status">正在开始下载两个分片…</div>
-  <div class="bar"><i id="bar"></i></div>
-
-  <ul>
-    <li>
-      <span><span class="name">Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1</span><br><span class="size">90.0 MiB</span></span>
-      <a class="dl" id="p1" download href="https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1">下载</a>
-    </li>
-    <li>
-      <span><span class="name">Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2</span><br><span class="size">18.9 MiB</span></span>
-      <a class="dl" id="p2" download href="https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2">下载</a>
-    </li>
-  </ul>
-
-  <p style="margin:14px 0 0"><a class="dl" id="all" href="#">全部重新下载</a></p>
-  <p class="note">两个分片下载完成后，放在同一目录执行下面的命令合并，再运行生成的 exe：</p>
-  <code>cmd /c copy /b Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1+Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2 Bili-Stream-Peek-Setup-0.1.0-x64.exe</code>
-  <p class="note">合并后大小应为 114,226,243 字节。若浏览器提示“允许下载多个文件”，请选择允许。</p>
-  <p class="note hash">整包 SHA-512：ETpdBLYI7d5HDmK5SoLkLH1aGRYbLAYmNDjgSRCOv9/nKj5p2gT3X4jKp/2EUfnizY0ZIuJF9aE1Df7tSitHnQ==</p>
+  <h1>下载 Bili Stream Peek</h1>
+  <p class="sub">Windows x64 安装版。通过 GitHub 下载完整安装包，下载后直接运行。</p>
+  <div class="status">下载与应用内更新统一由 GitHub 提供</div>
+  <p style="margin:20px 0"><a class="dl" href="https://github.com/b1inkie/bili-stream-peek/releases/latest">下载最新版本</a></p>
+  <p class="note"><a class="dl" href="https://github.com/b1inkie/bili-stream-peek/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe">下载历史版本 0.1.0</a></p>
+  <p class="note">旧版本用户请先从 GitHub 安装最新版，后续可在软件“关于”页检查更新。升级后保留本地数据，启动保持全部暂停。</p>
 </main>
-<script>
-  // 打开页面即用隐藏 iframe 触发两个分片下载；不跳走当前页面，浏览器可能要求一次“允许多个下载”。
-  (function () {
-    var status = document.getElementById('status'), bar = document.getElementById('bar')
-    var urls = [
-      'https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1',
-      'https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2'
-    ]
-    function start(url) {
-      var frame = document.createElement('iframe')
-      frame.style.display = 'none'
-      frame.src = url
-      document.body.appendChild(frame)
-      setTimeout(function () { frame.remove() }, 60000)
-    }
-    urls.forEach(function (url, index) {
-      setTimeout(function () {
-        start(url)
-        bar.style.width = ((index + 1) / urls.length * 100) + '%'
-        if (index === urls.length - 1) {
-          status.textContent = '两个分片已开始下载；若浏览器询问是否允许多个下载，请选择允许'
-          status.className = 'status done'
-        }
-      }, 300 + index * 800)
-    })
-    document.getElementById('all').addEventListener('click', function (event) {
-      event.preventDefault()
-      urls.forEach(start)
-    })
-  })()
-</script>
 </body>
 </html>

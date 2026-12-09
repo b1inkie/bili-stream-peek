@@ -7,7 +7,7 @@ import type { UpdateEngine } from '../src/main/updates/engine'
 const { publicKey, privateKey } = generateKeyPairSync('ed25519')
 const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
 const asset = { platform: 'win32' as const, arch: 'x64' as const, name: 'Bili-Stream-Peek-Setup-1.2.0-x64.exe',
-  url: 'https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v1.2.0/Bili-Stream-Peek-Setup-1.2.0-x64.exe', size: 2048, sha512: `${'B'.repeat(86)}==` }
+  url: 'https://github.com/b1inkie/bili-stream-peek/releases/download/v1.2.0/Bili-Stream-Peek-Setup-1.2.0-x64.exe', size: 2048, sha512: `${'B'.repeat(86)}==` }
 const manifest = (version = '1.2.0', files = [asset]): ReleaseManifest => ({ schema: 1, appId: 'local.bili.stream.peek', channel: 'stable', version, publishedAt: '2026-12-08T00:00:00.000Z', notes: '更新说明', files })
 function envelope(value: ReleaseManifest) {
   const payload = Buffer.from(JSON.stringify(value), 'utf8')
@@ -45,18 +45,31 @@ describe('安装在Windows正式版的显式更新流程', () => {
     expect(f.engine.download).not.toHaveBeenCalled(); expect(f.engine.install).not.toHaveBeenCalled()
     f.service.dispose()
   })
-  it('检查只读取固定Gitee签名清单，发现新版本仅进入available，不自动下载', async () => {
+  it('检查只读取固定GitHub签名清单，发现新版本仅进入available，不自动下载', async () => {
     const f = fixture()
     const state = await f.service.check()
-    expect(state).toMatchObject({ phase: 'available', hasUpdate: true, latestVersion: '1.2.0', notes: '更新说明', currentVersion: '1.0.0', source: 'Gitee', checkedAt: 1234, total: 2048 })
+    expect(state).toMatchObject({ phase: 'available', hasUpdate: true, latestVersion: '1.2.0', notes: '更新说明', currentVersion: '1.0.0', source: 'GitHub', checkedAt: 1234, total: 2048 })
     expect(f.request).toHaveBeenCalledTimes(1)
     const [url, init] = f.request.mock.calls[0]
-    expect(String(url)).toBe('https://gitee.com/b1inkie/bili-stream-peek-releases/raw/main/updates/stable.json')
+    expect(String(url)).toBe('https://raw.githubusercontent.com/b1inkie/bili-stream-peek/main/updates/stable.json')
     expect(init).toMatchObject({ method: 'GET', credentials: 'omit', redirect: 'manual' })
     expect((init as RequestInit).signal).toBeInstanceOf(AbortSignal)
     expect(f.engine.download).not.toHaveBeenCalled()
     expect(f.engine.install).not.toHaveBeenCalled()
     f.service.dispose()
+  })
+  it('raw 网络失败时只请求固定 GitHub API 备用入口，签名错误不触发备用请求', async () => {
+    const f = fixture()
+    f.request.mockRejectedValueOnce(new Error('raw connection reset'))
+    expect((await f.service.check()).phase).toBe('available')
+    expect(f.request).toHaveBeenCalledTimes(2)
+    expect(String(f.request.mock.calls[1][0])).toBe('https://api.github.com/repos/b1inkie/bili-stream-peek/contents/updates/stable.json?ref=main')
+    expect(f.request.mock.calls[1][1]).toMatchObject({ credentials: 'omit', redirect: 'manual', headers: { Accept: 'application/vnd.github.raw+json' } })
+    f.service.dispose()
+    const invalid = fixture({ request: vi.fn(async () => Response.json({ payload: 'forged', signature: 'bad' })) })
+    expect((await invalid.service.check()).phase).toBe('error')
+    expect(invalid.options.request).toHaveBeenCalledTimes(1)
+    invalid.service.dispose()
   })
   it('同版本或旧版本显示latest，不提供下载；签名错误与网络失败都是error而不是“最新版”', async () => {
     const same = fixture({ version: '1.2.0' })
@@ -66,7 +79,7 @@ describe('安装在Windows正式版的显式更新流程', () => {
     const forged = fixture({ request: vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => Response.json({ ...envelope(manifest()), payload: Buffer.from(JSON.stringify(manifest('9.9.9'))).toString('base64') })) })
     const bad = await forged.service.check()
     expect(bad.phase).toBe('error'); expect(bad.hasUpdate).toBe(false); expect(bad.error).toContain('签名或内容校验失败'); forged.service.dispose()
-    const offline = fixture({ request: vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => { throw new Error('gitee timeout') }) })
+    const offline = fixture({ request: vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => { throw new Error('github timeout') }) })
     const failure = await offline.service.check()
     expect(failure.phase).toBe('error'); expect(failure.latestVersion).toBeUndefined(); expect(failure.hasUpdate).toBe(false)
     offline.service.dispose()
@@ -74,7 +87,7 @@ describe('安装在Windows正式版的显式更新流程', () => {
   it('已发现新版后更新源回退不会把用户打回旧版，也不清空已确认的版本', async () => {
     const f = fixture()
     await f.service.check()
-    const previous = { ...asset, name: 'Bili-Stream-Peek-Setup-1.1.0-x64.exe', url: asset.url.replace('1.2.0', '1.1.0') }
+    const previous = { ...asset, name: 'Bili-Stream-Peek-Setup-1.1.0-x64.exe', url: asset.url.replaceAll('1.2.0', '1.1.0') }
     f.request.mockResolvedValueOnce(Response.json(envelope(manifest('1.1.0', [previous]))))
     const state = await f.service.check()
     expect(state.phase).toBe('error'); expect(state.error).toContain('回退')
@@ -119,7 +132,7 @@ describe('安装在Windows正式版的显式更新流程', () => {
     expect(f.engine.verify).not.toHaveBeenCalled()
     f.service.dispose()
   })
-  it('下载/校验失败保留可重试状态，错误信息不包含Gitee原始响应或本地路径', async () => {
+  it('下载/校验失败保留可重试状态，错误信息不包含原始响应或本地路径', async () => {
     const f = fixture()
     await f.service.check()
     f.engine.download = vi.fn(async () => { throw new Error('/private/cache/token=abc') })

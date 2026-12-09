@@ -1,24 +1,30 @@
 #!/usr/bin/env node
-// 把已生成的签名清单推到 Gitee 分发仓库的 updates/ 目录（仅清单与说明，不含安装包）。
-import { execFileSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+// Release 完整公开后才更新 main/updates/stable.json；通过 Contents API 原子提交，不混入本地暂存区。
+import { parseArguments } from './prepare-update.mjs'
+import { checkSource, githubRequest, loadRelease, REPOSITORY, resolveToken, verifyRemoteAsset } from './github-release.mjs'
 
-const repo = 'https://gitee.com/b1inkie/bili-stream-peek-releases.git'
-import { readFile } from 'node:fs/promises'
-const envelope = await readFile('release/updates/stable.json', 'utf8')
-const version = JSON.parse(Buffer.from(JSON.parse(envelope).payload, 'base64').toString('utf8')).version
-const directory = await mkdtemp(join(tmpdir(), 'peek-gitee-manifest-'))
-const git = (args) => execFileSync('git', ['-c', 'user.name=b1inkie', '-c', 'user.email=zinsserlan@126.com', ...args], { cwd: directory, stdio: 'inherit', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
-try {
-  git(['clone', '--depth', '1', repo, '.'])
-  git(['checkout', '-B', 'main', 'origin/main'])
-  await mkdir(join(directory, 'updates'), { recursive: true })
-  await cp(resolve('release/updates/stable.json'), join(directory, 'updates/stable.json'))
-  await writeFile(join(directory, 'updates/VERSION'), `${version}\n`)
-  git(['add', 'updates'])
-  try { git(['commit', '-m', `chore: publish update manifest ${version}`]) } catch { process.stdout.write('清单无变化，跳过提交\n'); process.exit(0) }
-  git(['push', 'origin', 'main'])
-  process.stdout.write(`清单已推送：${version}\n`)
-} finally { await rm(directory, { recursive: true, force: true }) }
+const args = parseArguments(process.argv.slice(2))
+const { envelope, manifest, file, sha256 } = await loadRelease(args.version, args.arch ?? 'x64')
+const head = checkSource(args.version), token = resolveToken(), root = `/repos/${REPOSITORY}`
+const release = githubRequest(`${root}/releases/tags/v${manifest.version}`, token)
+if (release.draft || release.prerelease) throw new Error('Release 尚未公开为稳定版本，拒绝发布清单')
+verifyRemoteAsset(release.assets?.find(item => item.name === file.name), file, sha256)
+let current
+try { current = githubRequest(`${root}/contents/updates/stable.json?ref=main`, token) }
+catch (error) { if (error.status !== 404) throw error }
+const content = Buffer.from(JSON.stringify(envelope) + '\n').toString('base64')
+if (current?.content?.replace(/\s/g, '') === content) {
+  process.stdout.write(`GitHub 更新清单已是 ${manifest.version}，无需改动\n`)
+} else {
+  if (current?.content) {
+    const previous = JSON.parse(Buffer.from(current.content, 'base64').toString('utf8'))
+    const version = JSON.parse(Buffer.from(previous.payload, 'base64').toString('utf8')).version
+    const compare = (a, b) => { const left = a.split('.').map(Number), right = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (left[i] !== right[i]) return Math.sign(left[i] - right[i]); return 0 }
+    if (compare(manifest.version, version) <= 0) throw new Error('拒绝覆盖同版本清单或回退已发布版本')
+  }
+  if (githubRequest(`${root}/git/ref/heads/main`, token).object.sha !== head) throw new Error('GitHub main 已变化，请同步源码后重试')
+  githubRequest(`${root}/contents/updates/stable.json`, token, { method: 'PUT', body: {
+    message: `chore: publish GitHub update manifest ${manifest.version}`, branch: 'main', content, ...(current ? { sha: current.sha } : {})
+  } })
+  process.stdout.write(`签名更新清单已发布到 GitHub：${manifest.version}\n`)
+}

@@ -26,7 +26,7 @@ describe('关于页的更新区域', () => {
     expect(text(view.elements.find(element => String(element.props.className).startsWith('update-status')))).toBe('发现新版本 0.2.0')
     expect(text(view.elements.find(element => element.props.className === 'update-notes'))).toBe('修复若干问题')
     const versions = view.elements.find(element => element.props.className === 'about-update-versions')!
-    expect(text(versions)).toContain('0.1.0'); expect(text(versions)).toContain('0.2.0'); expect(text(versions)).toContain('Gitee')
+    expect(text(versions)).toContain('0.1.0'); expect(text(versions)).toContain('0.2.0'); expect(text(versions)).toContain('GitHub')
     view.buttons.find(button => button.label.includes('下载更新'))!.props.onClick()
     expect(download).toHaveBeenCalledTimes(1)
     expect(check).not.toHaveBeenCalled()
@@ -61,9 +61,9 @@ describe('关于页的更新区域', () => {
     const latestView = render({ ...initialUpdateState('0.1.0'), phase: 'latest', latestVersion: '0.1.0' })
     expect(text(latestView.elements.find(element => String(element.props.className).startsWith('update-status')))).toBe('已是最新版本')
     expect(latestView.buttons.some(button => button.label.includes('下载更新'))).toBe(false)
-    const error = render({ ...base, phase: 'error', hasUpdate: false, error: '无法读取 Gitee 更新源，请稍后重试' })
+    const error = render({ ...base, phase: 'error', hasUpdate: false, error: '无法读取 GitHub 更新源，请检查网络后重试' })
     const alert = error.elements.find(element => element.props.className === 'update-error')!
-    expect(alert.props.role).toBe('alert'); expect(text(alert)).toBe('无法读取 Gitee 更新源，请稍后重试')
+    expect(alert.props.role).toBe('alert'); expect(text(alert)).toBe('无法读取 GitHub 更新源，请检查网络后重试')
     expect(hasUpdateBadge({ ...base, phase: 'error', hasUpdate: true })).toBe(true)
     expect(hasUpdateBadge({ ...base, phase: 'disabled', hasUpdate: true })).toBe(false)
     expect(hasUpdateBadge({ ...base, hasUpdate: false })).toBe(false)

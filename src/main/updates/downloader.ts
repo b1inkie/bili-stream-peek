@@ -15,7 +15,7 @@ export async function verifyInstaller(path: string, asset: UpdateAsset): Promise
   }
   if (prefix[0] !== 77 || prefix[1] !== 90 || hash.digest('base64') !== asset.sha512) throw new UpdateFailure('更新包校验失败，已拒绝安装')
 }
-/** 按清单顺序拼接分段写入同一文件；不跟随重定向、不带Cookie、失败清理半包。 */
+/** 完整包下载（兼容既有分段）；仅受控跟随 GitHub CDN，不带 Cookie，失败清理半包。 */
 export async function downloadInstaller(asset: UpdateAsset, path: string, signal: AbortSignal,
   progress: (received: number, total: number) => void, request: typeof fetch = fetch): Promise<void> {
   const parts = assetParts(asset)

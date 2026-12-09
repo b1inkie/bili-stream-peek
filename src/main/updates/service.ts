@@ -1,5 +1,5 @@
 import { initialUpdateState, type UpdateState } from '../../shared/updates'
-import { boundedJSON, compareVersions, publicUpdateResponse, UPDATE_MANIFEST_URL, UpdateFailure, verifyReleaseEnvelope, type ReleaseManifest, type UpdateAsset } from './manifest'
+import { compareVersions, readReleaseEnvelope, UpdateFailure, verifyReleaseEnvelope, type ReleaseManifest, type UpdateAsset } from './manifest'
 import type { UpdateEngine } from './engine'
 
 export interface UpdateOptions {
@@ -47,8 +47,7 @@ export class UpdateService {
     this.set({ phase: 'checking', error: undefined })
     const operation = (async () => {
       try {
-        const response = await publicUpdateResponse(UPDATE_MANIFEST_URL, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), this.options.request)
-        const manifest = verifyReleaseEnvelope(await boundedJSON(response), this.options.publicKey)
+        const manifest = verifyReleaseEnvelope(await readReleaseEnvelope(controller.signal, this.options.request), this.options.publicKey)
         if (this.disposed || controller.signal.aborted) return this.status()
         if (this.manifest && compareVersions(manifest.version, this.manifest.version) < 0) throw new UpdateFailure('更新源版本回退，保留已发现的新版，请稍后重试')
         const newer = compareVersions(manifest.version, this.options.version) > 0

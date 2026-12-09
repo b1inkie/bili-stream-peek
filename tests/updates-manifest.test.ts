@@ -7,7 +7,7 @@ const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
 const asset = (arch: 'x64' | 'arm64' = 'x64') => ({
   platform: 'win32' as const, arch,
   name: `Bili-Stream-Peek-Setup-1.2.0-${arch}.exe`,
-  url: `https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v1.2.0/Bili-Stream-Peek-Setup-1.2.0-${arch}.exe`,
+  url: `https://github.com/b1inkie/bili-stream-peek/releases/download/v1.2.0/Bili-Stream-Peek-Setup-1.2.0-${arch}.exe`,
   size: 45 * 1024 * 1024, sha512: `${'A'.repeat(86)}==`
 })
 const manifest = (overrides: Partial<ReleaseManifest> = {}): ReleaseManifest => ({
@@ -39,12 +39,14 @@ describe('更新清单签名与版本约束', () => {
     expect(() => verifyReleaseEnvelope(envelope({ ...manifest(), schema: 2 } as unknown as ReleaseManifest), publicPem)).toThrow()
     expect(() => verifyReleaseEnvelope(envelope({ ...manifest(), appId: 'other.app' } as unknown as ReleaseManifest), publicPem)).toThrow()
   })
-  it('安装包名称、架构、大小、hash与URL必须自洽；不准下载非Gitee分发仓库地址', () => {
+  it('安装包名称、架构、大小、hash与URL必须自洽；只接受本仓库 GitHub Release', () => {
     const bad = [
       { files: [] },
       { files: [{ ...asset(), name: 'Setup.exe' }] },
       { files: [asset(), asset()] },
       { files: [{ ...asset(), size: 1024 * 1024 * 1024 }] },
+      { files: [{ ...asset(), url: asset().url.replace('v1.2.0', 'v1.3.0') }] },
+      { files: [{ ...asset(), url: asset().url.replace('x64.exe', 'arm64.exe') }] },
       { files: [{ ...asset(), sha512: 'tooshort' }] },
       { files: [{ ...asset(), url: 'https://evil.example/Bili-Stream-Peek-Setup-1.2.0-x64.exe' }] },
       { files: [{ ...asset(), url: 'http://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v1.2.0/a.exe' }] },
@@ -53,8 +55,9 @@ describe('更新清单签名与版本约束', () => {
     ]
     for (const patch of bad) expect(() => verifyReleaseEnvelope(envelope(manifest(patch as Partial<ReleaseManifest>)), publicPem)).toThrow()
     expect(verifyReleaseEnvelope(envelope(manifest({ files: [asset('x64'), asset('arm64')] })), publicPem).files).toHaveLength(2)
+    expect(verifyReleaseEnvelope(envelope(manifest({ files: [{ ...asset(), size: 109 * 1024 * 1024 }] })), publicPem).files[0].size).toBe(109 * 1024 * 1024)
   })
-  it('分段清单只接受顺序正确、总大小一致的 Gitee 分段，单段与分段不能并存', () => {
+  it('分段清单只接受顺序正确、总大小一致的本仓库分段，单段与分段不能并存', () => {
     const partURL = (index: number) => `${asset().url}.part${index}`
     const parts = [{ url: partURL(1), size: 1024 }, { url: partURL(2), size: 1024 }]
     const partFile = { ...asset(), url: undefined, size: 2048, parts }
@@ -66,16 +69,14 @@ describe('更新清单签名与版本约束', () => {
       { files: [{ ...partFile, parts: [parts[0], { ...parts[1], url: partURL(3) }] }] },
       { files: [{ ...partFile, parts: [parts[1], parts[0]] }] },
       { files: [{ ...partFile, url: asset().url }] },
-      { files: [{ ...partFile, parts: [...parts, { url: partURL(3), size: 95 * 1024 * 1024 + 1 }] }] },
-      { files: [{ ...asset(), size: 95 * 1024 * 1024 + 1 }] }
+      { files: [{ ...partFile, parts: [...parts, { url: partURL(3), size: 95 * 1024 * 1024 + 1 }] }] }
     ]
     for (const patch of broken) expect(() => verifyReleaseEnvelope(envelope(manifest(patch as unknown as Partial<ReleaseManifest>)), publicPem)).toThrow()
   })
-  it('附件地址白名单只允许本分发仓库的Release附件形式', () => {
+  it('附件地址白名单只允许本仓库GitHub Release附件形式', () => {
     expect(allowedAssetURL(asset().url)).toBe(true)
     expect(allowedAssetURL(`${asset().url}.part1`)).toBe(true)
-    expect(allowedAssetURL('https://gitee.com/b1inkie/bili-stream-peek-releases/attach_files/12345/download/a.exe')).toBe(true)
-    for (const url of ['https://gitee.com/b1inkie/bili-stream-peek-releases', 'https://gitee.com/b1inkie/bili-stream-peek-releases/raw/main/x', 'https://user@pGitee.com/x', 'https://gitee.com:8443/x', 'ftp://gitee.com/x', 'https://gitee.evil.com/x']) {
+    for (const url of ['https://github.com/b1inkie/bili-stream-peek', 'https://github.com/b1inkie/other/releases/download/v1.0.0/a.exe', 'https://user@github.com/x', 'https://github.com:8443/x', 'ftp://github.com/x', 'https://github.evil.com/x']) {
       expect(allowedAssetURL(url)).toBe(false)
     }
   })

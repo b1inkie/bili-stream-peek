@@ -4,7 +4,7 @@ export type UpdatePhase = 'disabled' | 'idle' | 'checking' | 'latest' | 'availab
 export interface UpdateState {
   phase: UpdatePhase; currentVersion: string; latestVersion?: string; notes?: string; publishedAt?: string;
   checkedAt?: number; progress?: number; transferred?: number; total?: number; error?: string; reason?: string;
-  source: 'Gitee'; hasUpdate: boolean
+  source: 'GitHub'; hasUpdate: boolean
 }
 /** 更新源、下载路径、签名与安装命令都由主进程固定，不接受renderer任意参数。 */
 export interface UpdatesAPI {
@@ -39,4 +39,4 @@ export function updateSummary(state: UpdateState): string {
     default: return '可检查是否有新版本'
   }
 }
-export const initialUpdateState = (version: string): UpdateState => ({ phase: 'idle', currentVersion: version, source: 'Gitee', hasUpdate: false })
+export const initialUpdateState = (version: string): UpdateState => ({ phase: 'idle', currentVersion: version, source: 'GitHub', hasUpdate: false })
