@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>下载 Bili Stream Peek 0.1.0</title>
+<style>
+  :root { color-scheme: dark; --bg:#101114; --panel:#191b20; --border:#2b2e36; --text:#edeef2; --muted:#8d939f; --accent:#aca0ff; --accent-soft:#29243f; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:var(--bg); color:var(--text);
+         font:14px/1.7 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif; }
+  main { width:min(620px,100%); background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:28px; }
+  h1 { margin:0 0 6px; font-size:20px; font-weight:600; }
+  .sub { margin:0 0 20px; color:var(--muted); font-size:13px; }
+  .status { display:flex; align-items:center; gap:9px; padding:12px 14px; border-radius:8px; background:var(--accent-soft); color:#d6ccff; font-size:13px; }
+  .status.done { background:#1f3a2c; color:#9be6b8; }
+  .bar { height:3px; border-radius:2px; background:#2b2e36; margin-top:12px; overflow:hidden; }
+  .bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .4s ease; }
+  ul { list-style:none; margin:18px 0 0; padding:0; }
+  li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 0; border-top:1px solid var(--border); font-size:13px; }
+  li:first-child { border-top:0; }
+  .name { overflow-wrap:anywhere; }
+  .size { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  a.dl { flex-shrink:0; padding:6px 12px; border-radius:6px; background:var(--accent-soft); color:var(--accent); text-decoration:none; font-size:12px; }
+  a.dl:hover { background:#332c50; }
+  code { display:block; margin-top:14px; padding:11px 13px; border-radius:7px; background:#0d0f12; border:1px solid var(--border);
+         color:#cfd3de; font-size:12px; overflow-x:auto; white-space:pre; }
+  .note { margin:16px 0 0; color:var(--muted); font-size:12px; line-height:1.8; }
+  .hash { color:#6f7684; font-size:11px; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>下载 Bili Stream Peek 0.1.0</h1>
+  <p class="sub">安装包约 109 MB，因 Gitee 单附件上限拆为两个分片。此页会自动开始下载；若浏览器拦截，请点下方链接。</p>
+
+  <div class="status" id="status">正在开始下载两个分片…</div>
+  <div class="bar"><i id="bar"></i></div>
+
+  <ul>
+    <li>
+      <span><span class="name">Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1</span><br><span class="size">90.0 MiB</span></span>
+      <a class="dl" id="p1" download href="https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1">下载</a>
+    </li>
+    <li>
+      <span><span class="name">Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2</span><br><span class="size">18.9 MiB</span></span>
+      <a class="dl" id="p2" download href="https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2">下载</a>
+    </li>
+  </ul>
+
+  <p class="note">两个分片下载完成后，放在同一目录执行下面的命令合并，再运行生成的 exe：</p>
+  <code>cmd /c copy /b Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1+Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2 Bili-Stream-Peek-Setup-0.1.0-x64.exe</code>
+  <p class="note">合并后大小应为 114,226,243 字节。若浏览器提示“允许下载多个文件”，请选择允许。</p>
+  <p class="note hash">整包 SHA-512：ETpdBLYI7d5HDmK5SoLkLH1aGRYbLAYmNDjgSRCOv9/nKj5p2gT3X4jKp/2EUfnizY0ZIuJF9aE1Df7tSitHnQ==</p>
+</main>
+<script>
+  // 打开页面即触发两个分片下载；浏览器可能要求一次“允许多个下载”确认。
+  (function () {
+    var status = document.getElementById('status'), bar = document.getElementById('bar')
+    var links = [document.getElementById('p1'), document.getElementById('p2')]
+    var started = 0
+    links.forEach(function (link, index) {
+      setTimeout(function () {
+        try { link.click() } catch (error) { /* 由用户手动点击 */ }
+        started++
+        bar.style.width = (started / links.length * 100) + '%'
+        if (started === links.length) {
+          status.textContent = '两个分片已开始下载，请等待浏览器完成'
+          status.className = 'status done'
+        }
+      }, 400 + index * 700)
+    })
+  })()
+</script>
+</body>
+</html>
