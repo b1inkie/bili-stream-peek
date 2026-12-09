@@ -50,12 +50,12 @@ export function IconButton({ label, hint = label, children, className = '', hint
   return <Hint label={hint} side={hintSide} delayDuration={hintDelayDuration} className={hintClassName}><button aria-label={label} className={`icon-button ${className}`} {...props}>{children}</button></Hint>
 }
 
-export function ActivityPanelButton({ label, open, children, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; open: boolean }) {
-  return <Hint label={label} side="right" disabled={open}><button {...props} type="button" className={`activity-button ${open ? 'is-active' : ''}`} aria-label={label} aria-expanded={open} aria-haspopup="dialog" data-panel-trigger=""
+export function ActivityPanelButton({ label, open, badge = false, children, onClick, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; open: boolean; badge?: boolean }) {
+  return <Hint label={label} side="right" disabled={open}><button {...props} type="button" className={`activity-button ${open ? 'is-active' : ''}`} aria-label={badge ? `${label}（有可用更新）` : label} aria-expanded={open} aria-haspopup="dialog" data-panel-trigger=""
     onPointerMove={event => { delete event.currentTarget.dataset.suppressHint }}
     onBlur={event => clearReturnedPanelFocus(event.currentTarget)}
     onKeyDown={event => { delete event.currentTarget.dataset.focusReturn }}
-    onClick={event => { event.currentTarget.dataset.panelInput = event.detail === 0 ? 'keyboard' : 'pointer'; onClick?.(event) }}>{children}</button></Hint>
+    onClick={event => { event.currentTarget.dataset.panelInput = event.detail === 0 ? 'keyboard' : 'pointer'; onClick?.(event) }}>{children}{badge && <span className="activity-dot" aria-hidden="true" />}</button></Hint>
 }
 export function ThemedSelect({ value, onChange, label, options, displayValue, title, disabled = false, contentClassName = '' }: { value: string; onChange: (value: string) => void; label: string; options: { value: string; label: string }[]; displayValue?: string; title?: string; disabled?: boolean; contentClassName?: string }) {
   return <Select.Root value={value} onValueChange={onChange} disabled={disabled}>

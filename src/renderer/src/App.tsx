@@ -6,6 +6,8 @@ import { parseRoomInput, type RoomInput } from '../../shared/room-input'
 import { LiveTile } from './LiveTile'
 import { useBoard } from './store'
 import { ActivityPanelButton, Button, Hint, HintProvider, IconButton, Modal, ThemedSelect, ToggleSwitch } from './ui'
+import { AboutUpdate } from './AboutUpdate'
+import { hasUpdateBadge, type UpdateState } from '../../shared/updates'
 import { SidebarRoomList } from './SidebarRoomList'
 import { restorePauseState } from '../../shared/playback-state'
 import { qualityPreferenceOptions } from '../../shared/quality'
@@ -43,8 +45,29 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [accountsOpen, setAccountsOpen] = useState(false)
+  const [update, setUpdate] = useState<UpdateState | null>(null)
+  const [confirmInstall, setConfirmInstall] = useState(false)
   const sidebarOpen = useBoard(state => state.sidebarOpen ?? true)
   const setSidebarOpen = (value: boolean | ((current: boolean) => boolean)) => useBoard.getState().setSidebarOpen(typeof value === 'function' ? value(useBoard.getState().sidebarOpen ?? true) : value)
+  useEffect(() => {
+    let active = true
+    const refresh = async () => {
+      if (typeof window.peek.updates?.status !== 'function') return
+      const result = await window.peek.updates.status()
+      if (active && result.ok) setUpdate(result.data)
+    }
+    void refresh()
+    // 主进程主动推送状态；轮询仅作兜底，避免进度条每次等 30 秒。
+    const stop = window.peek.updates?.onChange?.(state => { if (active) setUpdate(state) })
+    const timer = setInterval(() => { if (!document.hidden) void refresh() }, 30000)
+    return () => { active = false; clearInterval(timer); stop?.() }
+  }, [])
+  const runUpdate = async (action: 'check' | 'download' | 'cancel' | 'install', closeConfirm = true) => {
+    if (closeConfirm) setConfirmInstall(false)
+    const result = await window.peek.updates[action]()
+    if (result.ok) setUpdate(result.data)
+    else setToast(result.error)
+  }
   const [input, setInput] = useState('')
   const [inputError, setInputError] = useState('')
   const [inputKind, setInputKind] = useState<RoomInput['kind']>('room')
@@ -228,7 +251,7 @@ export function App() {
           <ActivityPanelButton label="账号" open={accountsOpen} data-accounts-trigger onClick={() => { setSettingsOpen(false); setAboutOpen(false); setShortcutsOpen(false); setAccountsOpen(true) }}><UserRound size={21} /></ActivityPanelButton>
           <ActivityPanelButton label="快捷键" open={shortcutsOpen} data-shortcuts-trigger onClick={() => { setAccountsOpen(false); setSettingsOpen(false); setAboutOpen(false); setShortcutsOpen(true) }}><Keyboard size={21} /></ActivityPanelButton>
           <ActivityPanelButton label="设置" open={settingsOpen} data-settings-trigger onClick={() => { setAccountsOpen(false); setShortcutsOpen(false); setAboutOpen(false); setSettingsOpen(true) }}><Settings size={21} /></ActivityPanelButton>
-          <ActivityPanelButton label="关于" open={aboutOpen} data-about-trigger onClick={() => { setAccountsOpen(false); setShortcutsOpen(false); setSettingsOpen(false); setAboutOpen(true) }}><Info size={21} /></ActivityPanelButton>
+          <ActivityPanelButton label="关于" open={aboutOpen} badge={!!update && hasUpdateBadge(update)} data-about-trigger onClick={() => { setAccountsOpen(false); setShortcutsOpen(false); setSettingsOpen(false); setAboutOpen(true) }}><Info size={21} /></ActivityPanelButton>
         </nav>
         <aside id="room-sidebar" className="sidebar" aria-label="直播间" hidden={!sidebarOpen}>
           <div className="sidebar-section-title"><h2>直播间</h2><span>{rooms.length} / {MAX_ROOMS}</span></div>
@@ -274,6 +297,7 @@ export function App() {
       <Modal open={aboutOpen} onOpenChange={setAboutOpen} title="关于" restoreFocusSelector="[data-about-trigger]">
         <div className="about-identity"><div className="about-symbol"><MonitorPlay size={29} strokeWidth={1.5} /></div><strong>BILI STREAM PEEK</strong><p>多直播画布</p></div>
         <dl className="about-details"><div><dt>版本</dt><dd>{version}</dd></div><div><dt>技术栈</dt><dd>Electron · React · TypeScript</dd></div></dl>
+        {update && <AboutUpdate state={update} confirming={confirmInstall} onCheck={() => { void runUpdate('check') }} onDownload={() => { void runUpdate('download') }} onCancel={() => { void runUpdate('cancel') }} onRequestInstall={() => setConfirmInstall(true)} onConfirmInstall={() => { void runUpdate('install', false) }} onCancelConfirm={() => setConfirmInstall(false)} />}
       </Modal>
       {toast && <div className="toast" role="status"><ShieldCheck size={16} />{toast}</div>}
     </div>

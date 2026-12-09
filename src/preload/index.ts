@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { PeekAPI } from '../shared/contracts'
+import type { UpdateState } from '../shared/updates'
 
 const api: PeekAPI = {
   accounts: {
@@ -25,6 +26,18 @@ const api: PeekAPI = {
   },
   danmakuSend: { send: input => ipcRenderer.invoke('danmaku:send', input) },
   audience: { list: roomId => ipcRenderer.invoke('audience:list', roomId) },
+  updates: {
+    status: () => ipcRenderer.invoke('updates:status'),
+    check: () => ipcRenderer.invoke('updates:check'),
+    download: () => ipcRenderer.invoke('updates:download'),
+    cancel: () => ipcRenderer.invoke('updates:cancel'),
+    install: () => ipcRenderer.invoke('updates:install'),
+    onChange: (listener: (state: UpdateState) => void) => {
+      const handler = (_event: unknown, state: UpdateState) => listener(state)
+      ipcRenderer.on('updates:changed', handler)
+      return () => { ipcRenderer.removeListener('updates:changed', handler) }
+    }
+  },
   loadWorkspace: () => ipcRenderer.invoke('workspace:load'),
   saveWorkspace: workspace => ipcRenderer.invoke('workspace:save', workspace),
   lookupRoom: input => ipcRenderer.invoke('room:lookup', input),

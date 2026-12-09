@@ -8,3 +8,7 @@ _ai_work/
 .env
 .env.*
 !.env.example
+secrets/
+release-ed25519-private.pem
+gitee-token.txt
+gitee-token

@@ -23,6 +23,9 @@ import { FileDanmakuHistoryStore } from './danmaku/history-store'
 import { WindowStateStore, visibleWindowBounds } from './window-state'
 import { AudienceService } from './audience'
 import { EmoteImageService } from './danmaku/emote-images'
+import { readUpdateConfiguration } from './updates/config'
+import { createUpdateEngine } from './updates/engine'
+import { UpdateService } from './updates/service'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'peek', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -43,6 +46,7 @@ const live = new LiveService()
 const audience = new AudienceService()
 const emoteImages = new EmoteImageService()
 let danmaku: DanmakuService
+let updates: UpdateService
 const devURL = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
 const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: bili-emote:; font-src 'self'; connect-src 'self' bili-media:; media-src blob: bili-media:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
 
@@ -133,6 +137,16 @@ if (single) app.whenReady().then(async () => {
   accounts = createAccountService(app.getPath('userData'))
   roomEntry = new RoomEntryService(accounts, new BilibiliRoomEntryProvider())
   danmaku = new DanmakuService(new BilibiliGuestDanmakuProvider(), Date.now, roomEntry, new FileDanmakuHistoryStore(join(app.getPath('userData'), 'danmaku-history')))
+  const updateConfiguration = await readUpdateConfiguration(process.resourcesPath)
+  updates = new UpdateService({
+    version: app.getVersion(), platform: process.platform, arch: process.arch,
+    packaged: app.isPackaged, installed: updateConfiguration.installed, publicKey: updateConfiguration.publicKey,
+    engine: () => createUpdateEngine(),
+    prepareInstall: async () => { await Promise.all([store.flush(), accounts.flush(), danmaku.flush()]) },
+    quit: () => app.quit(),
+    onChange: state => { if (window && !window.isDestroyed()) window.webContents.send('updates:changed', state) },
+    now: Date.now
+  })
   const accountHandle = (channel: string, operation: (value: unknown) => Promise<unknown>) => ipcMain.handle(channel, (event, value: unknown) => {
     verifySender(event)
     return accountResult(() => operation(value))
@@ -177,6 +191,12 @@ if (single) app.whenReady().then(async () => {
     verifySender(event)
     return result(async () => audience.list(roomIdSchema.parse(value)))
   })
+  const updaterHandle = (channel: string, operation: () => unknown) => ipcMain.handle(channel, (event) => { verifySender(event); return result(async () => operation()) })
+  updaterHandle('updates:status', () => updates.status())
+  updaterHandle('updates:check', () => updates.check())
+  updaterHandle('updates:download', () => updates.download())
+  updaterHandle('updates:cancel', () => updates.cancel())
+  updaterHandle('updates:install', () => updates.install())
   ipcMain.handle('room:copy-address', (event, value: unknown) => {
     verifySender(event)
     return result(async () => {
@@ -198,6 +218,7 @@ if (single) app.whenReady().then(async () => {
     if (action === 'close') window?.close()
   })
   await createWindow()
+  updates.start()
   await startDevControl()
 }).catch(error => { console.error('应用启动失败：', error); app.quit() })
 app.on('second-instance', () => { window?.restore(); window?.focus() })
@@ -214,6 +235,7 @@ app.on('before-quit', event => {
   danmaku?.dispose()
   roomEntry?.dispose()
   accounts?.dispose()
+  updates?.dispose()
   void Promise.allSettled([store?.flush(), accounts?.flush(), danmaku?.flush(), finalWindow.then(() => windowState?.flush())]).then(results => {
     if (results.some(result => result.status === 'rejected')) console.error('本地数据保存失败，请检查数据目录权限')
   }).finally(() => { quitReady = true; app.quit() })

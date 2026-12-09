@@ -11,6 +11,7 @@ import type { DanmakuAPI } from './danmaku'
 import { commentPreferencesSchema, danmakuStyleSchema } from './danmaku-preferences'
 import type { DanmakuSendAPI } from './danmaku-send'
 import type { AudienceAPI } from './audience'
+import type { UpdatesAPI } from './updates'
 
 export const MAX_ROOMS = 24
 export const roomIdSchema = z.string().trim().regex(/^[1-9]\d{0,11}$/, '请输入有效的直播间 ID（纯数字）')
@@ -54,6 +55,7 @@ export interface PeekAPI {
   danmakuSend: DanmakuSendAPI
   audience: AudienceAPI
   loadWorkspace(): Promise<Result<Workspace>>
+  updates: UpdatesAPI
   saveWorkspace(workspace: Workspace): Promise<Result<null>>
   lookupRoom(input: RoomInput): Promise<Result<RoomLookup>>
   checkRoomStatus(roomId: string): Promise<Result<RoomLiveStatus>>
