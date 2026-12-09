@@ -49,7 +49,7 @@ node scripts/prepare-update.mjs --init-keys secrets --write-config build/update-
 3. 仅在用户要求分发/验收安装包时执行：
 
 ```sh
-npm run release:prepare -- 0.1.2
+npm run release:prepare -- 0.1.3
 ```
 
 流水线依次执行测试、类型检查与 electron-vite 编译、NSIS 构建、签名、当前产物一致性测试。输出：
@@ -65,7 +65,7 @@ npm run release:prepare -- 0.1.2
 本地验证完成后，先提交并推送源代码。工作区必须干净、位于 `main`，且 HEAD 等于 GitHub `main`；Release 绑定该确切提交。不要把安装包、私钥或令牌提交进 Git。
 
 ```sh
-npm run release:publish -- 0.1.2
+npm run release:publish -- 0.1.3
 ```
 
 发布顺序：
@@ -79,14 +79,13 @@ npm run release:publish -- 0.1.2
 
 已公开版本不覆盖，已存在附件只有摘要一致才可复用。API 的 401/403/网络失败均直接中止，只有 404 才按不存在处理。相同版本不同清单或版本回退均拒绝。清单推送成功后，执行 `git pull --ff-only` 获取远程生成的清单提交。
 
-## 客户端行为与迁移
+## 客户端行为
 
 - 仅 Windows 正式安装版、公钥有效时启用更新；开发版、非安装版和缺公钥显示禁用原因。
 - 启动 8 秒后检查，随后每 4 小时检查；发现更新显示关于入口红点。
 - 下载和安装分别需要用户点击，安装还需二次确认；正常退出不安装。
 - 安装前复验 → 停止媒体与账号会话、等待本地数据刷盘 → 再复验 → 启动安装器 → 退出；任何一步失败都保留当前程序。
 - 更新后启动保持全部暂停，保留布局、账号仓和弹幕历史。
-- 内置旧更新源的历史安装包需要从 GitHub 手动覆盖安装一次迁移版，之后才由 GitHub 检查和下载后续更新。
 
 ## 验收范围
 

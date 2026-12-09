@@ -409,6 +409,8 @@ kbd { font: 10px 'Segoe UI', sans-serif; border: 1px solid #343945; background: 
 .about-details>div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 8px 0; font-size: 11px; }
 .about-details dt { color: var(--muted); }
 .about-details dd { margin: 0; color: #c8cdd7; text-align: right; }
+.about-details .about-author-link { min-height: 28px; height: auto; padding: 3px 6px; margin: -3px -6px; gap: 6px; color: var(--accent); font-size: inherit; line-height: 18px; border-radius: var(--radius); background: transparent; }
+.about-details .about-author-link:hover { background: var(--accent-soft); }
 .about-update { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .about-update-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .about-update-heading h3 { margin: 0; font-size: 12px; font-weight: 550; }

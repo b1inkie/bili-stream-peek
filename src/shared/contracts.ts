@@ -56,6 +56,7 @@ export interface PeekAPI {
   audience: AudienceAPI
   loadWorkspace(): Promise<Result<Workspace>>
   updates: UpdatesAPI
+  openAuthorBilibili(): Promise<Result<null>>
   saveWorkspace(workspace: Workspace): Promise<Result<null>>
   lookupRoom(input: RoomInput): Promise<Result<RoomLookup>>
   checkRoomStatus(roomId: string): Promise<Result<RoomLiveStatus>>

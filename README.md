@@ -2,9 +2,11 @@
 
 一个默认匿名、不加载 B 站直播间网页的多直播画布。基于 Electron + React + TypeScript；一个主窗口内可添加多路直播，自由拖动、缩放并保存布局。可选多账号扫码登录、显式进房和游客弹幕与匿名视频取流隔离。
 
+作者 B 站：[个人主页 · UID 1160389658](https://space.bilibili.com/1160389658)。软件“关于”页也提供主页入口。
+
 ## 下载
 
-[从 GitHub 下载 Windows 安装版](https://github.com/b1inkie/bili-stream-peek/releases/latest)。下载完整 exe 后直接安装。已有旧版请从此入口覆盖安装一次迁移版，之后可在软件“关于”页通过 GitHub 更新。
+[从 GitHub 下载 Windows 安装版](https://github.com/b1inkie/bili-stream-peek/releases/latest)。首个正式安装包为 `0.1.3`，下载完整 exe 后直接安装；后续可在软件“关于”页通过 GitHub 更新。
 
 ## 开发
 
@@ -103,7 +105,7 @@ Windows 可双击根目录 `start.cmd`，它转发到 `npm run dev`，由 Portke
 - 用户点击“下载更新”后显示进度并可取消；下载完成显示“重启并更新”，需二次确认。确认后会先验证安装包、停止媒体与账号会话、等待工作区/弹幕历史/账号加密仓刷盘，成功才启动安装器并退出；任何失败都不安装、不退出。更新后启动仍全部暂停，不自动进房。
 - 安全：清单由内置 Ed25519 公钥验证，绑定版本/平台/架构/大小/sha512；安装包只允许本仓库 GitHub Release 附件（受控跟随后续 CDN 跳转），不携带 Cookie，下载后与安装前各复验一次。签名公钥未配置、开发版或非安装版时更新禁用。
 - 更新源为 GitHub：清单放在仓库 `updates/stable.json`（raw 读取，网络失败仅备用 GitHub API 同文件），安装包作为 Release 附件按单文件发布，无需分段；更新使用独立匿名网络 Session 和系统代理配置。
-- 目前只支持 Windows 安装版；发布流水线验证公开附件匿名下载、整包 hash 与 raw 清单，真实安装升级验收需单独记录。发布命令和旧版迁移说明见 [docs/updates.md](docs/updates.md)。
+- 目前只支持 Windows 安装版；发布流水线验证公开附件匿名下载、整包 hash 与签名清单，真实安装升级验收需单独记录。发布命令见 [docs/updates.md](docs/updates.md)。
 
 ## “不进房”的范围
 

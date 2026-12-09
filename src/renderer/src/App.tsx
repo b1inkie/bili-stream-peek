@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Headphones, Info, Keyboard, Minus, MonitorPlay, Pause, Play, Plus, Radio, RefreshCw, Scan, Settings, ShieldCheck, UserRound, VolumeX, X } from 'lucide-react'
+import { ExternalLink, Headphones, Info, Keyboard, Minus, MonitorPlay, Pause, Play, Plus, Radio, RefreshCw, Scan, Settings, ShieldCheck, UserRound, VolumeX, X } from 'lucide-react'
 import { version } from '../../../package.json'
 import { MAX_ROOMS, type QualityPreference } from '../../shared/contracts'
 import { parseRoomInput, type RoomInput } from '../../shared/room-input'
@@ -23,6 +23,7 @@ import { AccountsPanel } from './AccountsPanel'
 import { normalizeVisibleLayout, visibleCards } from '../../shared/card-visibility'
 import { COMMENT_PANEL_GAP, COMMENT_PANEL_WIDTH } from '../../shared/danmaku-preferences'
 import { playbackSpaceEvents, type PlaybackInputState } from './playback-space'
+import { AUTHOR_BILIBILI_UID } from '../../shared/author'
 
 export function App() {
   const rooms = useBoard(state => state.rooms)
@@ -84,6 +85,12 @@ export function App() {
   const playbackInput = useRef<PlaybackInputState>({ mode: 'keyboard', spaceClaimed: false })
   const openRooms = visibleCards(rooms)
   const [toast, setToast] = useState('')
+  const openAuthorBilibili = async () => {
+    try {
+      const result = await window.peek.openAuthorBilibili()
+      if (!result.ok) setToast(result.error)
+    } catch { setToast('无法打开作者 B 站主页，请稍后重试') }
+  }
   const [storageError, setStorageError] = useState('')
   const [canSave, setCanSave] = useState(false)
   const [viewportWidth, setViewportWidth] = useState(1200)
@@ -296,7 +303,11 @@ export function App() {
       </Modal>
       <Modal open={aboutOpen} onOpenChange={setAboutOpen} title="关于" restoreFocusSelector="[data-about-trigger]">
         <div className="about-identity"><div className="about-symbol"><MonitorPlay size={29} strokeWidth={1.5} /></div><strong>BILI STREAM PEEK</strong><p>多直播画布</p></div>
-        <dl className="about-details"><div><dt>版本</dt><dd>{version}</dd></div><div><dt>技术栈</dt><dd>Electron · React · TypeScript</dd></div></dl>
+        <dl className="about-details">
+          <div><dt>版本</dt><dd>{version}</dd></div>
+          <div><dt>技术栈</dt><dd>Electron · React · TypeScript</dd></div>
+          <div><dt>作者 B 站</dt><dd><Button variant="ghost" className="about-author-link" aria-label={`打开作者 B 站主页，UID ${AUTHOR_BILIBILI_UID}`} onClick={() => { void openAuthorBilibili() }}><span>个人主页 · UID {AUTHOR_BILIBILI_UID}</span><ExternalLink size={12} aria-hidden="true" /></Button></dd></div>
+        </dl>
         {update && <AboutUpdate state={update} confirming={confirmInstall} onCheck={() => { void runUpdate('check') }} onDownload={() => { void runUpdate('download') }} onCancel={() => { void runUpdate('cancel') }} onRequestInstall={() => setConfirmInstall(true)} onConfirmInstall={() => { void runUpdate('install', false) }} onCancelConfirm={() => setConfirmInstall(false)} />}
       </Modal>
       {toast && <div className="toast" role="status"><ShieldCheck size={16} />{toast}</div>}

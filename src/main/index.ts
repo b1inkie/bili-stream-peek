@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, net, protocol, screen, session } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, net, protocol, screen, session, shell } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
@@ -26,6 +26,7 @@ import { EmoteImageService } from './danmaku/emote-images'
 import { readUpdateConfiguration } from './updates/config'
 import { createUpdateEngine } from './updates/engine'
 import { UpdateService } from './updates/service'
+import { AUTHOR_BILIBILI_URL } from '../shared/author'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'peek', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -201,6 +202,14 @@ if (single) app.whenReady().then(async () => {
   updaterHandle('updates:download', () => updates.download())
   updaterHandle('updates:cancel', () => updates.cancel())
   updaterHandle('updates:install', () => updates.install())
+  ipcMain.handle('about:open-author-bilibili', event => {
+    verifySender(event)
+    return result(async () => {
+      try { await shell.openExternal(AUTHOR_BILIBILI_URL) }
+      catch { throw new Error('无法打开作者 B 站主页，请稍后重试') }
+      return null
+    })
+  })
   ipcMain.handle('room:copy-address', (event, value: unknown) => {
     verifySender(event)
     return result(async () => {

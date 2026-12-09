@@ -38,6 +38,7 @@ const api: PeekAPI = {
       return () => { ipcRenderer.removeListener('updates:changed', handler) }
     }
   },
+  openAuthorBilibili: () => ipcRenderer.invoke('about:open-author-bilibili'),
   loadWorkspace: () => ipcRenderer.invoke('workspace:load'),
   saveWorkspace: workspace => ipcRenderer.invoke('workspace:save', workspace),
   lookupRoom: input => ipcRenderer.invoke('room:lookup', input),
