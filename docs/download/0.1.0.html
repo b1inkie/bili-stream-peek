@@ -48,27 +48,40 @@
     </li>
   </ul>
 
+  <p style="margin:14px 0 0"><a class="dl" id="all" href="#">全部重新下载</a></p>
   <p class="note">两个分片下载完成后，放在同一目录执行下面的命令合并，再运行生成的 exe：</p>
   <code>cmd /c copy /b Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1+Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2 Bili-Stream-Peek-Setup-0.1.0-x64.exe</code>
   <p class="note">合并后大小应为 114,226,243 字节。若浏览器提示“允许下载多个文件”，请选择允许。</p>
   <p class="note hash">整包 SHA-512：ETpdBLYI7d5HDmK5SoLkLH1aGRYbLAYmNDjgSRCOv9/nKj5p2gT3X4jKp/2EUfnizY0ZIuJF9aE1Df7tSitHnQ==</p>
 </main>
 <script>
-  // 打开页面即触发两个分片下载；浏览器可能要求一次“允许多个下载”确认。
+  // 打开页面即用隐藏 iframe 触发两个分片下载；不跳走当前页面，浏览器可能要求一次“允许多个下载”。
   (function () {
     var status = document.getElementById('status'), bar = document.getElementById('bar')
-    var links = [document.getElementById('p1'), document.getElementById('p2')]
-    var started = 0
-    links.forEach(function (link, index) {
+    var urls = [
+      'https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe.part1',
+      'https://gitee.com/b1inkie/bili-stream-peek-releases/releases/download/v0.1.0/Bili-Stream-Peek-Setup-0.1.0-x64.exe.part2'
+    ]
+    function start(url) {
+      var frame = document.createElement('iframe')
+      frame.style.display = 'none'
+      frame.src = url
+      document.body.appendChild(frame)
+      setTimeout(function () { frame.remove() }, 60000)
+    }
+    urls.forEach(function (url, index) {
       setTimeout(function () {
-        try { link.click() } catch (error) { /* 由用户手动点击 */ }
-        started++
-        bar.style.width = (started / links.length * 100) + '%'
-        if (started === links.length) {
-          status.textContent = '两个分片已开始下载，请等待浏览器完成'
+        start(url)
+        bar.style.width = ((index + 1) / urls.length * 100) + '%'
+        if (index === urls.length - 1) {
+          status.textContent = '两个分片已开始下载；若浏览器询问是否允许多个下载，请选择允许'
           status.className = 'status done'
         }
-      }, 400 + index * 700)
+      }, 300 + index * 800)
+    })
+    document.getElementById('all').addEventListener('click', function (event) {
+      event.preventDefault()
+      urls.forEach(start)
     })
   })()
 </script>
